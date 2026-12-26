@@ -16,17 +16,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Kunlun attention backend implementation adapted from the validated FlashAttention hook implementation."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
-import os
 import numpy as np
 import torch
 import triton
 import triton.language as tl
-
 from sglang.srt.configs.model_config import AttentionArch
 from sglang.srt.layers.attention.base_attn_backend import AttentionBackend
 from sglang.srt.layers.radix_attention import AttentionType
@@ -41,13 +40,10 @@ if TYPE_CHECKING:
     from sglang.srt.layers.radix_attention import RadixAttention
     from sglang.srt.model_executor.model_runner import ModelRunner
 
+import kunlun_ops
 from sgl_kernel import merge_state_v2
 from sgl_kernel.flash_attn import flash_attn_varlen_func as flash_attn_varlen_func_fa3
 from sgl_kernel.flash_attn import flash_attn_with_kvcache as flash_attn_with_kvcache_fa3
-
-flash_attn_varlen_func = flash_attn_varlen_func_fa3
-flash_attn_with_kvcache = flash_attn_with_kvcache_fa3
-
 from sglang.jit_kernel.flash_attention_v4 import (
     flash_attn_varlen_func as flash_attn_varlen_func_fa4,
 )
@@ -55,7 +51,9 @@ from sglang.jit_kernel.flash_attention_v4 import (
     flash_attn_with_kvcache as flash_attn_with_kvcache_fa4,
 )
 
-import kunlun_ops
+flash_attn_varlen_func = flash_attn_varlen_func_fa3
+flash_attn_with_kvcache = flash_attn_with_kvcache_fa3
+
 
 @dataclass
 class KunlunAttentionMetadata:
@@ -97,6 +95,7 @@ class KunlunAttentionMetadata:
     @dataclass
     class LocalAttentionMetadata:
         """LocalAttentionMetadata"""
+
         local_query_start_loc: torch.Tensor = None  # cu_seqlens_q for local attention
         local_seqused_k: torch.Tensor = None  # sequence lengths for local attention
         local_block_table: torch.Tensor = None  # block table for local attention
@@ -111,6 +110,7 @@ class KunlunAttentionMetadata:
     @dataclass
     class KLXFlashAttentionExtraMetadata:
         """KLXFlashAttentionExtraMetadata"""
+
         cu_seqlens_q_cpu: torch.Tensor = None
         cu_seqlens_k_cpu: torch.Tensor = None
         host_valid_batch_tensor: torch.Tensor = None
@@ -442,7 +442,7 @@ class KunlunAttentionBackend(AttentionBackend):
         req_pool_indices: torch.Tensor,
         seq_lens: torch.Tensor,
         forward_metadata: FlashAttentionMetadata,
-        spec_info: Optional["SpecInfo"],
+        spec_info: Optional[SpecInput],
         mode: str = "normal_extend",  # "normal_extend" / "decode" / "draft_extend" / "target_verify"
     ):
         bs = forward_batch.batch_size
@@ -494,11 +494,18 @@ class KunlunAttentionBackend(AttentionBackend):
             host_context_len_tensor
         )
         forward_metadata.extra_attn_metadata.context_len_tensor = context_len_tensor
-        cache_seqlens_int32_cpu = forward_metadata.cache_seqlens_int32.to('cpu')
-        forward_metadata.extra_attn_metadata.kv_lod_cpu = torch.zeros(bs + 1, dtype=torch.int32, device="cpu")
-        forward_metadata.extra_attn_metadata.kv_lod_cpu[1:] = cache_seqlens_int32_cpu.to(torch.int32).cumsum(dim=0)
-        forward_metadata.extra_attn_metadata.kv_lod_xpu = \
-            forward_metadata.extra_attn_metadata.kv_lod_cpu.to(forward_metadata.cache_seqlens_int32.device)
+        cache_seqlens_int32_cpu = forward_metadata.cache_seqlens_int32.to("cpu")
+        forward_metadata.extra_attn_metadata.kv_lod_cpu = torch.zeros(
+            bs + 1, dtype=torch.int32, device="cpu"
+        )
+        forward_metadata.extra_attn_metadata.kv_lod_cpu[1:] = (
+            cache_seqlens_int32_cpu.to(torch.int32).cumsum(dim=0)
+        )
+        forward_metadata.extra_attn_metadata.kv_lod_xpu = (
+            forward_metadata.extra_attn_metadata.kv_lod_cpu.to(
+                forward_metadata.cache_seqlens_int32.device
+            )
+        )
 
     def init_forward_metadata(self, forward_batch: ForwardBatch):
         """Initialize forward metadata hence all layers in the forward pass can reuse it."""
@@ -772,14 +779,15 @@ class KunlunAttentionBackend(AttentionBackend):
                 forward_batch.req_pool_indices, : metadata.max_seq_len_k
             ]
 
-            if any(
-                forward_batch.extend_prefix_lens_cpu
-            ) or forward_batch.forward_mode.is_draft_extend_v2():
+            if (
+                any(forward_batch.extend_prefix_lens_cpu)
+                or forward_batch.forward_mode.is_draft_extend_v2()
+            ):
                 extend_seq_lens = forward_batch.extend_seq_lens
                 extend_seq_lens_cpu = torch.tensor(
-                                            forward_batch.extend_seq_lens_cpu,
-                                            dtype=torch.int32,
-                                        )
+                    forward_batch.extend_seq_lens_cpu,
+                    dtype=torch.int32,
+                )
                 metadata.max_seq_len_q = max(forward_batch.extend_seq_lens_cpu)
                 metadata.cu_seqlens_q = torch.nn.functional.pad(
                     torch.cumsum(extend_seq_lens, dim=0, dtype=torch.int32), (1, 0)
@@ -809,11 +817,17 @@ class KunlunAttentionBackend(AttentionBackend):
                 metadata.extra_attn_metadata.cu_seqlens_k_cpu = self.cum_kv_lod_cpu
 
                 if metadata.cu_seqlens_k is not None:
-                    metadata.extra_attn_metadata.kv_lod_cpu = metadata.cu_seqlens_k.cpu()
+                    metadata.extra_attn_metadata.kv_lod_cpu = (
+                        metadata.cu_seqlens_k.cpu()
+                    )
                     metadata.extra_attn_metadata.kv_lod_xpu = metadata.cu_seqlens_k
                 else:
-                    metadata.extra_attn_metadata.kv_lod_cpu = self.cum_kv_lod_cpu.clone()
-                    metadata.extra_attn_metadata.kv_lod_xpu = self.cum_kv_lod_cpu.to(device)
+                    metadata.extra_attn_metadata.kv_lod_cpu = (
+                        self.cum_kv_lod_cpu.clone()
+                    )
+                    metadata.extra_attn_metadata.kv_lod_xpu = self.cum_kv_lod_cpu.to(
+                        device
+                    )
 
                 self._maybe_init_local_attn_metadata(forward_batch, metadata, device)
             if forward_batch.forward_mode.is_draft_extend_v2():
@@ -825,7 +839,9 @@ class KunlunAttentionBackend(AttentionBackend):
                     spec_info=forward_batch.spec_info,
                     mode="draft_extend",
                 )
-                metadata.extra_attn_metadata.cu_seqlens_q_cpu = metadata.cu_seqlens_q.cpu()
+                metadata.extra_attn_metadata.cu_seqlens_q_cpu = (
+                    metadata.cu_seqlens_q.cpu()
+                )
 
         # Encoder metadata for cross attention
         if forward_batch.encoder_lens is not None:
@@ -945,9 +961,7 @@ class KunlunAttentionBackend(AttentionBackend):
                         layer,
                         KVWriteLoc(
                             cache_loc,
-                            getattr(
-                                self.forward_metadata, "swa_out_cache_loc", None
-                            ),
+                            getattr(self.forward_metadata, "swa_out_cache_loc", None),
                         ),
                         k,
                         v,
@@ -1004,11 +1018,11 @@ class KunlunAttentionBackend(AttentionBackend):
         # We do cascade attention for Target Verify with topk > 1
         # We don't use cascade attention for Sliding Window Attention:
         # - Different window sizes should be passed in for each q in the first
-        #stage of cascade attention, 
-        #but FA3 interface doesn't support pass in a list of window sizes.
+        # stage of cascade attention,
+        # but FA3 interface doesn't support pass in a list of window sizes.
         # - The overhead of duplicated computation of the common prefix part
-        #is small for sliding window layers (seq_len <= window_size),
-        #so we can just expand it.
+        # is small for sliding window layers (seq_len <= window_size),
+        # so we can just expand it.
         use_cascade_attn = (
             forward_batch.forward_mode.is_target_verify()
             and self.topk > 1
@@ -1047,8 +1061,6 @@ class KunlunAttentionBackend(AttentionBackend):
             cache_seqlens = swa_spec_metadata.cache_seqlens_int32
             max_seqlen_q = swa_spec_metadata.max_seq_len_q
             cu_seqlens_k = swa_spec_metadata.cu_seqlens_k
-            cu_seqlens_q_cpu = metadata.extra_attn_metadata.cu_seqlens_q_cpu
-            cu_seqlens_k_cpu = metadata.extra_attn_metadata.cu_seqlens_k_cpu
         else:
             page_table = metadata.page_table
             if is_swa_layer and self.use_sliding_window_kv_pool:
@@ -1062,15 +1074,11 @@ class KunlunAttentionBackend(AttentionBackend):
             cache_seqlens = metadata.cache_seqlens_int32
             max_seqlen_q = metadata.max_seq_len_q
             cu_seqlens_k = metadata.cu_seqlens_k
-            cu_seqlens_q_cpu = metadata.extra_attn_metadata.cu_seqlens_q_cpu
-            cu_seqlens_k_cpu = metadata.extra_attn_metadata.cu_seqlens_k_cpu
 
         # Use Flash Attention for prefill
         if not self.use_mla:
             # Do multi-head attention
-            key_cache, value_cache = self.token_to_kv_pool.get_kv_buffer(
-                layer.layer_id
-            )
+            key_cache, value_cache = self.token_to_kv_pool.get_kv_buffer(layer.layer_id)
             # key_cache = key_cache.view(
             #     -1, self.page_size, layer.tp_k_head_num, layer.head_dim
             # )
@@ -1083,19 +1091,13 @@ class KunlunAttentionBackend(AttentionBackend):
                 cu_seqlens_k = metadata.encoder_cu_seqlens_k
                 window_size = (-1, -1)
 
-            is_qo_indptr = False
-            is_MTP = False
-            is_draft_extend = None
             import kunlun_ops
+
             if (
                 forward_batch.forward_mode.is_draft_extend_v2()
                 or forward_batch.forward_mode.is_target_verify()
             ):
-                is_MTP = True
                 is_draft_extend = forward_batch.forward_mode.is_draft_extend_v2()
-                reshape_q = q.view(-1, 1, layer.tp_q_head_num, layer.head_dim)
-                if hasattr(self, "qo_indptr"):
-                    is_qo_indptr = True
                 batch_size = forward_batch.batch_size
 
                 kv_head_num = value_cache.shape[1]
@@ -1104,15 +1106,21 @@ class KunlunAttentionBackend(AttentionBackend):
                 head_num = layer.tp_q_head_num
                 head_dim = layer.head_dim
                 # max_num_blocks_per_seq = math.ceil(self.max_context_len / self.page_size)
-                q = q.contiguous().view(-1,  layer.tp_q_head_num, layer.head_dim)
+                q = q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim)
                 token_num = q.size(0)
-                o_select = torch.zeros(token_num, head_num, v_dim, dtype=q.dtype, device=q.device)
+                o_select = torch.zeros(
+                    token_num, head_num, v_dim, dtype=q.dtype, device=q.device
+                )
                 context_lens_cpu = (
                     self.forward_metadata.extra_attn_metadata.host_context_len_tensor
                 )
-                context_lens_xpu = self.forward_metadata.extra_attn_metadata.context_len_tensor
+                context_lens_xpu = (
+                    self.forward_metadata.extra_attn_metadata.context_len_tensor
+                )
                 if context_lens_cpu is None or context_lens_xpu is None:
-                    context_lens_xpu = metadata.cache_seqlens_int32.to(torch.int32).contiguous()
+                    context_lens_xpu = metadata.cache_seqlens_int32.to(
+                        torch.int32
+                    ).contiguous()
                     context_lens_cpu = context_lens_xpu.cpu().to(torch.int32)
 
                 if is_draft_extend:
@@ -1132,18 +1140,24 @@ class KunlunAttentionBackend(AttentionBackend):
                         kv_head_num=kv_head_num,
                         block_size=self.page_size,
                         max_num_blocks_per_seq=page_table.shape[1],
-                        max_window_size=layer.sliding_window_size if layer.sliding_window_size is not None else -1,
+                        max_window_size=(
+                            layer.sliding_window_size
+                            if layer.sliding_window_size is not None
+                            else -1
+                        ),
                         block_tables=page_table,
-                        sink=sinks.to(torch.float32) if sinks is not None else None
+                        sink=sinks.to(torch.float32) if sinks is not None else None,
                         # vo_head_dim=v_dim,
                     )
                     result = o_select.contiguous()
-                else: # target verify
+                else:  # target verify
                     kunlun_ops.speculative_attention(
                         out=o_select,
                         q=q.view(
-                            -1, self.speculative_num_draft_tokens,
-                            layer.tp_q_head_num, layer.head_dim
+                            -1,
+                            self.speculative_num_draft_tokens,
+                            layer.tp_q_head_num,
+                            layer.head_dim,
                         ),
                         k_cache=key_cache,
                         v_cache=value_cache,
@@ -1160,19 +1174,17 @@ class KunlunAttentionBackend(AttentionBackend):
                         max_num_blocks_per_seq=page_table.shape[1],
                         max_window_size=(
                             layer.sliding_window_size
-                            if layer.sliding_window_size is not None else -1
+                            if layer.sliding_window_size is not None
+                            else -1
                         ),
                         block_tables=page_table,
-                        sink=(
-                            sinks.to(torch.float32)
-                            if sinks is not None else None
-                        )
+                        sink=(sinks.to(torch.float32) if sinks is not None else None),
                     )
                     result = o_select.contiguous()
                 result = result.view(-1, head_num, head_dim)[
                     ..., : layer.v_head_dim
                 ].reshape(-1, layer.tp_q_head_num * layer.v_head_dim)
-                return  result.view(-1, layer.tp_q_head_num * layer.v_head_dim)
+                return result.view(-1, layer.tp_q_head_num * layer.v_head_dim)
             kv_head_num = value_cache.shape[1]
             head_num = layer.tp_q_head_num
             head_dim = layer.head_dim
@@ -1180,7 +1192,11 @@ class KunlunAttentionBackend(AttentionBackend):
             v = v.view(-1, kv_head_num, v.shape[-1])
             v = torch.nn.functional.pad(v, [0, head_dim - v.shape[-1]], value=0)
             v = v.view(-1, kv_head_num, head_dim)
-            o_ = torch.zeros([q.shape[0], layer.tp_q_head_num, layer.head_dim], dtype=q.dtype, device="cuda")
+            o_ = torch.zeros(
+                [q.shape[0], layer.tp_q_head_num, layer.head_dim],
+                dtype=q.dtype,
+                device="cuda",
+            )
 
             # Get original LODs from metadata (before alignment)
             orig_cu_seqlens_q_cpu = metadata.extra_attn_metadata.cu_seqlens_q_cpu
@@ -1286,9 +1302,9 @@ class KunlunAttentionBackend(AttentionBackend):
                     swa_left=window_size[0],
                     sink=sinks.to(torch.float32) if sinks is not None else None,
                 )
-            result = o_.view(-1, head_num, head_dim)[
-                ..., : layer.v_head_dim
-            ].reshape(-1, head_num * layer.v_head_dim)
+            result = o_.view(-1, head_num, head_dim)[..., : layer.v_head_dim].reshape(
+                -1, head_num * layer.v_head_dim
+            )
             return result
 
             # return (out, softmax_lse) if use_cascade_attn else out
@@ -1391,9 +1407,9 @@ class KunlunAttentionBackend(AttentionBackend):
             else:
                 assert self.fa_impl_ver in [3], "Only FA3 support here"
                 # Do absorbed multi-latent attention
-                kv_cache = self.token_to_kv_pool.get_key_buffer(
-                    layer.layer_id
-                ).to(q.dtype)
+                kv_cache = self.token_to_kv_pool.get_key_buffer(layer.layer_id).to(
+                    q.dtype
+                )
                 k_rope = kv_cache[:, :, layer.v_head_dim :]
                 c_kv = kv_cache[:, :, : layer.v_head_dim]
                 k_rope_cache = k_rope.view(
@@ -1495,9 +1511,7 @@ class KunlunAttentionBackend(AttentionBackend):
                         layer,
                         KVWriteLoc(
                             cache_loc,
-                            getattr(
-                                self.forward_metadata, "swa_out_cache_loc", None
-                            ),
+                            getattr(self.forward_metadata, "swa_out_cache_loc", None),
                         ),
                         k,
                         v,
@@ -1558,9 +1572,7 @@ class KunlunAttentionBackend(AttentionBackend):
         if not self.use_mla:
             # Do multi-head attention
 
-            key_cache, value_cache = self.token_to_kv_pool.get_kv_buffer(
-                layer.layer_id
-            )
+            key_cache, value_cache = self.token_to_kv_pool.get_kv_buffer(layer.layer_id)
             # key_cache = key_cache.view(
             #     -1, self.page_size, layer.tp_k_head_num, layer.head_dim
             # )
@@ -1619,31 +1631,33 @@ class KunlunAttentionBackend(AttentionBackend):
                                 metadata.page_table
                             )
                         )
-                cache_seqlens = metadata.cache_seqlens_int32
-                cu_seqlens_k = metadata.cu_seqlens_k
                 cu_seqlens_q = metadata.cu_seqlens_q
                 cu_seqlens_q_cpu = metadata.extra_attn_metadata.cu_seqlens_q_cpu
                 max_seqlen_q = metadata.max_seq_len_q
-                q_reshaped = None
 
                 batch_size = forward_batch.batch_size
 
                 kv_head_num = value_cache.shape[1]
-                v_dim = value_cache.shape[-1]
-                import math
 
                 head_num = layer.tp_q_head_num
                 head_dim = layer.head_dim
-                max_num_blocks_per_seq = math.ceil(self.max_context_len / self.page_size)
-                q = q.contiguous().view(batch_size, 1, layer.tp_q_head_num, layer.head_dim)
+                q = q.contiguous().view(
+                    batch_size, 1, layer.tp_q_head_num, layer.head_dim
+                )
 
-                o_select = torch.zeros(batch_size, 1, head_num, head_dim, dtype=q.dtype, device=q.device)
+                o_select = torch.zeros(
+                    batch_size, 1, head_num, head_dim, dtype=q.dtype, device=q.device
+                )
                 context_lens_cpu = (
                     self.forward_metadata.extra_attn_metadata.host_context_len_tensor
                 )
-                context_lens_xpu = self.forward_metadata.extra_attn_metadata.context_len_tensor
+                context_lens_xpu = (
+                    self.forward_metadata.extra_attn_metadata.context_len_tensor
+                )
                 if context_lens_cpu is None or context_lens_xpu is None:
-                    context_lens_xpu = metadata.cache_seqlens_int32.to(torch.int32).contiguous()
+                    context_lens_xpu = metadata.cache_seqlens_int32.to(
+                        torch.int32
+                    ).contiguous()
                     context_lens_cpu = context_lens_xpu.cpu().to(torch.int32)
 
                 kunlun_ops.speculative_attention(
@@ -1662,15 +1676,21 @@ class KunlunAttentionBackend(AttentionBackend):
                     kv_head_num=kv_head_num,
                     block_size=self.page_size,
                     max_num_blocks_per_seq=page_table.shape[1],
-                    max_window_size=layer.sliding_window_size if layer.sliding_window_size is not None else -1,
+                    max_window_size=(
+                        layer.sliding_window_size
+                        if layer.sliding_window_size is not None
+                        else -1
+                    ),
                     block_tables=page_table,
                     sink=sinks.to(torch.float32) if sinks is not None else None,
                     qlod_cpu=cu_seqlens_q_cpu,
                     qlod_xpu=cu_seqlens_q,
                 )
-                result = o_select.view(-1, head_num, head_dim)[
-                    ..., : layer.v_head_dim
-                ].reshape(-1, head_num * layer.v_head_dim).contiguous()
+                result = (
+                    o_select.view(-1, head_num, head_dim)[..., : layer.v_head_dim]
+                    .reshape(-1, head_num * layer.v_head_dim)
+                    .contiguous()
+                )
                 return result
                 if use_cascade_attn:
                     o, softmax_lse, *rest = result
@@ -1705,9 +1725,7 @@ class KunlunAttentionBackend(AttentionBackend):
                     o = result
         else:
             # Do absorbed multi-latent attention
-            kv_cache = self.token_to_kv_pool.get_key_buffer(layer.layer_id).to(
-                q.dtype
-            )
+            kv_cache = self.token_to_kv_pool.get_key_buffer(layer.layer_id).to(q.dtype)
             k_rope = kv_cache[:, :, layer.v_head_dim :]
             c_kv = kv_cache[:, :, : layer.v_head_dim]
             k_rope_cache = k_rope.view(
@@ -2310,7 +2328,9 @@ class KunlunAttentionBackend(AttentionBackend):
                     ][:bs, :]
 
                 # Initialize extra metadata for KLX flash attention (required for TARGET_VERIFY mode)
-                metadata.extra_attn_metadata.cu_seqlens_q_cpu = metadata.cu_seqlens_q.cpu()
+                metadata.extra_attn_metadata.cu_seqlens_q_cpu = (
+                    metadata.cu_seqlens_q.cpu()
+                )
                 # Use pre-allocated buffers so CUDA graph captures the correct memory address.
                 # The kernel pointer is fixed at capture time; replay must update the same buffer via copy_().
                 metadata.extra_attn_metadata.host_context_len_tensor = (
@@ -2367,10 +2387,14 @@ class KunlunAttentionBackend(AttentionBackend):
                 self.target_verify_metadata_topk_expand[bs] = metadata_expand
 
                 # Initialize extra metadata for KLX flash attention (required for TARGET_VERIFY mode with topk > 1)
-                metadata.extra_attn_metadata.cu_seqlens_q_cpu = metadata.cu_seqlens_q.cpu()
+                metadata.extra_attn_metadata.cu_seqlens_q_cpu = (
+                    metadata.cu_seqlens_q.cpu()
+                )
                 # Use pre-allocated buffers so CUDA graph captures the correct memory address.
                 metadata.extra_attn_metadata.host_context_len_tensor = (
-                    self.target_verify_metadata_topk_normal["host_context_len_tensor"][:bs]
+                    self.target_verify_metadata_topk_normal["host_context_len_tensor"][
+                        :bs
+                    ]
                 )
                 metadata.extra_attn_metadata.context_len_tensor = (
                     self.target_verify_metadata_topk_normal["context_len_tensor"][:bs]
@@ -2384,20 +2408,24 @@ class KunlunAttentionBackend(AttentionBackend):
                 # Also initialize expand metadata buffers for CUDA graph capture
                 expand_bs = bs * self.speculative_num_draft_tokens
                 metadata_expand.extra_attn_metadata.host_context_len_tensor = (
-                    self.target_verify_metadata_topk_expand["host_context_len_tensor"][:expand_bs]
+                    self.target_verify_metadata_topk_expand["host_context_len_tensor"][
+                        :expand_bs
+                    ]
                 )
                 metadata_expand.extra_attn_metadata.context_len_tensor = (
-                    self.target_verify_metadata_topk_expand["context_len_tensor"][:expand_bs]
+                    self.target_verify_metadata_topk_expand["context_len_tensor"][
+                        :expand_bs
+                    ]
                 )
                 metadata_expand.extra_attn_metadata.host_context_len_tensor.copy_(
-                    (seq_lens.cpu() + self.speculative_num_draft_tokens).int().repeat_interleave(
-                        self.speculative_num_draft_tokens
-                    )
+                    (seq_lens.cpu() + self.speculative_num_draft_tokens)
+                    .int()
+                    .repeat_interleave(self.speculative_num_draft_tokens)
                 )
                 metadata_expand.extra_attn_metadata.context_len_tensor.copy_(
-                    (seq_lens + self.speculative_num_draft_tokens).int().repeat_interleave(
-                        self.speculative_num_draft_tokens
-                    )
+                    (seq_lens + self.speculative_num_draft_tokens)
+                    .int()
+                    .repeat_interleave(self.speculative_num_draft_tokens)
                 )
 
                 if self.has_swa:
@@ -2454,15 +2482,25 @@ class KunlunAttentionBackend(AttentionBackend):
             # host_context_len_tensor uses a pre-allocated CPU buffer from draft_extend_metadata.
             # Both follow the copy_()-on-replay pattern to satisfy CUDA graph memory address constraints.
             metadata.extra_attn_metadata.cu_seqlens_q_cpu = metadata.cu_seqlens_q.cpu()
-            metadata.extra_attn_metadata.context_len_tensor = metadata.cache_seqlens_int32
+            metadata.extra_attn_metadata.context_len_tensor = (
+                metadata.cache_seqlens_int32
+            )
             metadata.extra_attn_metadata.host_context_len_tensor = (
                 self.draft_extend_metadata["host_context_len_tensor"][:bs]
             )
-            metadata.extra_attn_metadata.host_context_len_tensor.copy_(seq_lens.cpu().int())
+            metadata.extra_attn_metadata.host_context_len_tensor.copy_(
+                seq_lens.cpu().int()
+            )
             # 在 metadata.extra_attn_metadata.host_context_len_tensor.copy_(seq_lens.cpu().int()) 之后添加:
-            metadata.extra_attn_metadata.kv_lod_cpu = torch.zeros(bs + 1, dtype=torch.int32, device="cpu")
-            metadata.extra_attn_metadata.kv_lod_cpu[1:] = seq_lens.cpu().to(torch.int32).cumsum(dim=0)
-            metadata.extra_attn_metadata.kv_lod_xpu = metadata.extra_attn_metadata.kv_lod_cpu.to(device)
+            metadata.extra_attn_metadata.kv_lod_cpu = torch.zeros(
+                bs + 1, dtype=torch.int32, device="cpu"
+            )
+            metadata.extra_attn_metadata.kv_lod_cpu[1:] = (
+                seq_lens.cpu().to(torch.int32).cumsum(dim=0)
+            )
+            metadata.extra_attn_metadata.kv_lod_xpu = (
+                metadata.extra_attn_metadata.kv_lod_cpu.to(device)
+            )
 
             self.draft_extend_metadata[bs] = metadata
 
@@ -2761,14 +2799,14 @@ class KunlunAttentionBackend(AttentionBackend):
                     (seq_lens + self.speculative_num_draft_tokens).int()
                 )
                 metadata_expand.extra_attn_metadata.host_context_len_tensor.copy_(
-                    (seq_lens_cpu + self.speculative_num_draft_tokens).int().repeat_interleave(
-                        self.speculative_num_draft_tokens
-                    )
+                    (seq_lens_cpu + self.speculative_num_draft_tokens)
+                    .int()
+                    .repeat_interleave(self.speculative_num_draft_tokens)
                 )
                 metadata_expand.extra_attn_metadata.context_len_tensor.copy_(
-                    (seq_lens + self.speculative_num_draft_tokens).int().repeat_interleave(
-                        self.speculative_num_draft_tokens
-                    )
+                    (seq_lens + self.speculative_num_draft_tokens)
+                    .int()
+                    .repeat_interleave(self.speculative_num_draft_tokens)
                 )
 
                 if self.has_swa:
@@ -2781,7 +2819,9 @@ class KunlunAttentionBackend(AttentionBackend):
             metadata = self.draft_extend_metadata[bs]
             # cache_seqlens_int32 IS context_len_tensor (same buffer); copy_() updates both.
             metadata.cache_seqlens_int32.copy_(seq_lens)
-            metadata.extra_attn_metadata.host_context_len_tensor.copy_(seq_lens_cpu.int())
+            metadata.extra_attn_metadata.host_context_len_tensor.copy_(
+                seq_lens_cpu.int()
+            )
 
             metadata.max_seq_len_k = seq_lens_cpu.max().item()
             metadata.cu_seqlens_k[1:].copy_(
@@ -3204,8 +3244,8 @@ def prepare_swa_spec_page_table_triton(
 
 
 class KunlunFlashAttentionMultiStepBackend:
-
     """FlashAttentionMultiStepBackend"""
+
     def __init__(
         self, model_runner: ModelRunner, topk: int, speculative_num_steps: int
     ):
