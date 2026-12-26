@@ -27,7 +27,7 @@ def _enable_kunlun_attention_choice(module) -> None:
         for backend in ("kunlun", "kunlun_dsv4"):
             if backend not in choices:
                 choices.append(backend)
-    
+
 
 def _install_http_routes(module) -> None:
     """Attach the Kunlun /ready /health_forward /get_instance_info routes.
@@ -76,8 +76,11 @@ class _KunlunLoader(importlib.abc.Loader):
 
 
 class _KunlunFinder(importlib.abc.MetaPathFinder):
+    def __init__(self, hooks):
+        self._hooks = hooks
+
     def find_spec(self, fullname, path=None, target=None):
-        on_exec = _POST_EXEC_HOOKS.get(fullname)
+        on_exec = self._hooks.get(fullname)
         if on_exec is None:
             return None
         for finder in sys.meta_path:
@@ -102,7 +105,10 @@ if _explicit_launch:
     os.environ.pop("SGLANG_PLATFORM", None)
     os.environ.pop("SGLANG_USE_XPU", None)
 
-if os.environ.get("SGLANG_PLATFORM") == "kunlun" or os.environ.get("SGLANG_USE_XPU") == "1":
+if (
+    os.environ.get("SGLANG_PLATFORM") == "kunlun"
+    or os.environ.get("SGLANG_USE_XPU") == "1"
+):
     try:
         from sglang_kunlun import _kunlun_pre_shim
 
@@ -115,7 +121,14 @@ if os.environ.get("SGLANG_PLATFORM") == "kunlun" or os.environ.get("SGLANG_USE_X
         if "sglang.srt.entrypoints.http_server" in sys.modules:
             _install_http_routes(sys.modules["sglang.srt.entrypoints.http_server"])
         if not any(isinstance(finder, _KunlunFinder) for finder in sys.meta_path):
-            sys.meta_path.insert(0, _KunlunFinder())
+            sys.meta_path.insert(0, _KunlunFinder(_POST_EXEC_HOOKS))
     except Exception as exc:
         if os.environ.get("SGLANG_KUNLUN_SHIM_DEBUG"):
             print(f"[kunlun-shim] sitecustomize failed: {exc}", file=sys.stderr)
+elif os.environ.get("SGLANG_KUNLUN_HTTP_WORKER") == "1":
+    # Spawned HTTP workers import the app without running load_plugins().
+    # Defer all runtime imports and keep normal platform discovery intact.
+    sys.meta_path.insert(
+        0,
+        _KunlunFinder({"sglang.srt.entrypoints.http_server": _install_http_routes}),
+    )
