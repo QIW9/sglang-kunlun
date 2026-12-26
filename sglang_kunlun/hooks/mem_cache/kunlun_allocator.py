@@ -27,7 +27,6 @@ from __future__ import annotations
 import os
 
 import torch
-
 from sglang.srt.mem_cache.allocator import PagedTokenToKVPoolAllocator
 from sglang.srt.utils import get_bool_env_var, get_num_new_pages, next_power_of_2
 
@@ -135,6 +134,7 @@ class KunlunPagedTokenToKVPoolAllocator(PagedTokenToKVPoolAllocator):
         seq_lens_cpu: torch.Tensor,
         last_loc: torch.Tensor,
         extend_num_tokens: int,
+        num_new_pages: int = None,
     ):
         """Allocate pages for extend tokens using the selected backend kernel."""
         if self.debug_mode:
@@ -145,11 +145,18 @@ class KunlunPagedTokenToKVPoolAllocator(PagedTokenToKVPoolAllocator):
         if extend_num_tokens == 0:
             return torch.empty((0,), dtype=torch.int64, device=self.device)
 
-        bs = len(prefix_lens)
-        if self.need_sort and extend_num_tokens // self.page_size + bs + 1 > len(
-            self.free_pages
-        ):
+        # Both kernels need the entire allocation to fit before dispatch.
+        # SWA callers may have already computed the count from these lengths.
+        if num_new_pages is None:
+            num_new_pages = get_num_new_pages(
+                seq_lens=seq_lens_cpu,
+                page_size=self.page_size,
+                prefix_lens=prefix_lens_cpu,
+            )
+        if self.need_sort and num_new_pages > len(self.free_pages):
             self.merge_and_sort_free()
+        if num_new_pages > len(self.free_pages):
+            return None
 
         alloc_fn = _select_alloc_extend_func()
         out_indices, origin_num_new_pages = alloc_fn(
@@ -163,11 +170,7 @@ class KunlunPagedTokenToKVPoolAllocator(PagedTokenToKVPoolAllocator):
 
         if self.debug_mode:
             assert len(torch.unique(out_indices)) == len(out_indices)
-
-        merged_value = origin_num_new_pages.item()
-        num_new_pages = merged_value >> 32
-        if num_new_pages > len(self.free_pages):
-            return None
+            assert origin_num_new_pages.item() >> 32 == num_new_pages
 
         self.free_pages = self.free_pages[num_new_pages:]
         return out_indices
