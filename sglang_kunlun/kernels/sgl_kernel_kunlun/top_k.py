@@ -53,23 +53,28 @@ def moe_fused_gate(
     import kunlun_ops
 
     if num_fused_shared_experts != 0:
-        raise NotImplementedError("Kunlun moe_fused_gate does not support fused shared experts")
+        raise NotImplementedError(
+            "Kunlun moe_fused_gate does not support fused shared experts"
+        )
 
     num_tokens, num_experts = input_tensor.shape
-    block_statistic = torch.empty(
-        12, num_experts, dtype=torch.int32, device=input_tensor.device
-    )
     topk_weights = torch.empty(
         num_tokens, topk, dtype=torch.float32, device=input_tensor.device
     )
     topk_ids = torch.empty(
         num_tokens, topk, dtype=torch.int32, device=input_tensor.device
     )
+    if num_tokens == 0:
+        return topk_weights, topk_ids
+
+    block_statistic = torch.empty(
+        12, num_experts, dtype=torch.int32, device=input_tensor.device
+    )
     kunlun_ops.moe_sigmoid_group_topk_norm(
         x=input_tensor,
         topk_index=topk_ids,
         norm_score=topk_weights,
-        block_static=block_statistic,
+        block_statistic=block_statistic,
         bias=bias.float(),
         scale=(routed_scaling_factor if apply_routed_scaling_factor_on_output else 1.0),
         n_group=num_expert_group,
