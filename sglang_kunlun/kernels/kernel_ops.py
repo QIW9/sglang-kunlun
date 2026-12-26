@@ -513,21 +513,26 @@ def grouped_topk(
     import kunlun_ops
 
     m_, n_ = scores.shape
-    block_statistic = torch.empty(12, n_, dtype=torch.int32, device=scores.device)
     topk_values = torch.empty(m_, topk, dtype=torch.float32, device=scores.device)
     topk_indices = torch.empty(m_, topk, dtype=torch.int32, device=scores.device)
     if m_ == 0:
         return topk_values, topk_indices
+    block_statistic = torch.empty(12, n_, dtype=torch.int32, device=scores.device)
     kunlun_ops.moe_sigmoid_group_topk_norm(
-        x=scores,
+        x=scores.contiguous(),
         topk_index=topk_indices,
         norm_score=topk_values,
         block_statistic=block_statistic,
-        bias=bias.float(),
-        scale=scaling_factor,
+        bias=bias.float().contiguous(),
+        scale=scaling_factor if renormalize else 1.0,
         n_group=num_expert_group,
         topk_group=topk_group,
     )
+    if not renormalize:
+        # The fused op always normalizes. Bias is used for selection only.
+        # Gather the selected logits so that we evaluate only topk sigmoids.
+        selected = scores.gather(1, topk_indices.long())
+        topk_values = selected.float().sigmoid_().mul_(scaling_factor)
     return topk_values, topk_indices
 
 
