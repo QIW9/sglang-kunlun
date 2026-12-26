@@ -172,3 +172,53 @@ def test_early_response_does_not_launch_generation(
     hs.envs.SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION.get = lambda: False
     assert asyncio.run(call(path)).status_code == expected
     assert list(tm.rid_to_state) == ["unrelated"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/ready", "/health", "/health_forward", "/health_generate"]
+)
+def test_success_wakes_on_first_response(probe, path):
+    tm, hs, call = probe
+    hs.HEALTH_CHECK_TIMEOUT = 3
+
+    async def generate(gri, request):
+        tm.rid_to_state[gri.rid] = gri
+        # A response can be delivered before the receive timestamp is updated.
+        yield {}
+
+    async def check():
+        tm.generate_request = generate
+        response = await asyncio.wait_for(call(path), timeout=0.5)
+        assert response.status_code == 200
+        assert list(tm.rid_to_state) == ["unrelated"]
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("raises", [True, False])
+def test_no_response_does_not_signal_success(probe, raises):
+    tm, hs, call = probe
+
+    async def generate(gri, request):
+        if raises:
+            raise ValueError("probe")
+        return
+        yield {}
+
+    tm.generate_request = generate
+    assert asyncio.run(call()).status_code == 503
+    assert tm.server_status == "unhealthy"
+
+
+def test_quiet_probe_can_still_receive_a_later_heartbeat(probe):
+    tm, hs, call = probe
+
+    async def generate(gri, request):
+        asyncio.get_running_loop().call_later(
+            0.005, lambda: setattr(tm, "last_receive_tstamp", time.time())
+        )
+        return
+        yield {}
+
+    tm.generate_request = generate
+    assert asyncio.run(call()).status_code == 200
