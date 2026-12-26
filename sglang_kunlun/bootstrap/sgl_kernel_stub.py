@@ -178,6 +178,9 @@ def install() -> None:
     #   will raise NotImplementedError if called.
     from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import fast_topk as _fast_topk
     from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import (
+        kimi_k2_moe_fused_gate as _kimi_gate,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import (
         moe_fused_gate as _moe_fused_gate,
     )
     from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import (
@@ -188,6 +191,7 @@ def install() -> None:
     )
 
     for module in (root, sys.modules["sgl_kernel.top_k"]):
+        module.kimi_k2_moe_fused_gate = _kimi_gate
         module.fast_topk = _fast_topk  # type: ignore[attr-defined]
         module.moe_fused_gate = _moe_fused_gate  # type: ignore[attr-defined]
 

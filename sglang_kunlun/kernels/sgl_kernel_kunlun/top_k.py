@@ -155,3 +155,36 @@ def moe_fused_gate(
         topk_group=topk_group,
     )
     return topk_weights, topk_ids
+
+
+def kimi_k2_moe_fused_gate(
+    input: torch.Tensor,
+    bias: torch.Tensor,
+    topk: int,
+    renormalize: bool,
+    routed_scaling_factor: float | None = 1.0,
+    apply_routed_scaling_factor_on_output: bool = False,
+):
+    """Route Kimi K2 tokens using the Kunlun sigmoid gate."""
+    import kunlun_ops
+
+    tokens, experts = input.shape
+    weights = torch.empty(tokens, topk, dtype=torch.float32, device=input.device)
+    ids = torch.empty(tokens, topk, dtype=torch.int32, device=input.device)
+    if tokens == 0:
+        return weights, ids
+
+    stats = torch.empty(12, experts, dtype=torch.int32, device=input.device)
+    scale = 1.0 if routed_scaling_factor is None else routed_scaling_factor
+    kunlun_ops.moe_fused_gate_kimi_k2(
+        input.float().contiguous(),
+        bias.float().contiguous(),
+        ids,
+        weights,
+        stats,
+        topk,
+        renormalize,
+        scale,
+        apply_routed_scaling_factor_on_output,
+    )
+    return weights, ids
