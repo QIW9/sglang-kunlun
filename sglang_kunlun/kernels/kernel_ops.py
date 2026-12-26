@@ -501,6 +501,50 @@ def silu_and_mul(
     return out
 
 
+def _gelu_and_mul(input, out, expert_ids, expert_step, approximate):
+    # The upstream CUDA kernel evaluates the activation and product in
+    # FP32 before casting to the output dtype.
+    gate, up = input.float().chunk(2, dim=-1)
+    values = (torch.nn.functional.gelu(gate, approximate=approximate) * up).to(
+        input.dtype
+    )
+    if expert_ids is not None:
+        return _write_expert_activation(values, out, expert_ids, expert_step)
+    return values if out is None else out.copy_(values)
+
+
+@register_jit_op("sglang.jit_kernel.activation", "gelu_and_mul")
+def gelu_and_mul(
+    input: torch.Tensor,
+    out: Optional[torch.Tensor] = None,
+    expert_ids: Optional[torch.Tensor] = None,
+    expert_step: int = 1,
+) -> torch.Tensor:
+    """Run exact GELU gating without the CUDA-only activation JIT."""
+    return _gelu_and_mul(input, out, expert_ids, expert_step, "none")
+
+
+@register_jit_op("sglang.jit_kernel.activation", "gelu_tanh_and_mul")
+def gelu_tanh_and_mul(
+    input: torch.Tensor,
+    out: Optional[torch.Tensor] = None,
+    expert_ids: Optional[torch.Tensor] = None,
+    expert_step: int = 1,
+) -> torch.Tensor:
+    """Run tanh-approximated GELU gating on Kunlun."""
+    return _gelu_and_mul(input, out, expert_ids, expert_step, "tanh")
+
+
+@register_jit_op("sglang.jit_kernel.activation", "relu2")
+def relu2(
+    input: torch.Tensor,
+    out: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """Squared ReLU is unary and preserves the input shape."""
+    values = input.float().relu().square().to(input.dtype)
+    return values if out is None else out.copy_(values)
+
+
 @register_jit_op("sglang.srt.utils.common", "fast_topk")
 def fast_topk(values: torch.Tensor, topk: int, dim: int):
     """Patch speculative fast_topk aliases onto a torch implementation on Kunlun."""
