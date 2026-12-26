@@ -1,10 +1,12 @@
-# [Bug][P0] Decode exits with 15 free pages when the batch needs only six
+# bug: Decode exits with 15 free pages when the batch needs only six
 
-## Bug description
+## Bug Description
+
+**Priority P0** · Baseline [`6b45561`](https://github.com/QIW9/sglang-kunlun/commit/6b45561853e4d140640b159d0393c95716668d1e) · [`sglang_kunlun/hooks/mem_cache/kunlun_allocator.py`](https://github.com/QIW9/sglang-kunlun/blob/6b45561853e4d140640b159d0393c95716668d1e/sglang_kunlun/hooks/mem_cache/kunlun_allocator.py)
 
 Six of nine decode rows need a new page. The allocator treats the kernel’s padded read width of 16 as the minimum free capacity. Both ranks report `Decode out of memory` and the connection closes with 1,920 tokens, or 15 pages of 128 tokens, still available.
 
-## Steps to reproduce
+## Steps to Reproduce
 
 Set `MODEL` to a local Qwen3-0.6B directory. Apply B2 to get past warm-up and omit the explicit backend to bypass B1. Start an isolated test server with 36 pages.
 
@@ -38,12 +40,16 @@ assert len(response.json()) == 9
 
 Alternatively, call `alloc_decode` with `seq_lens_cpu = [258, 257, 257] * 3` and 6, 15 or 16 free pages.
 
-## Expected behavior
+## Expected Behavior
 
 Allocate exactly six pages when available and advance the other three rows within their existing pages. Return no allocation without consuming pages if fewer than six remain.
 
-## Additional context
+## Additional Context
 
 The allocator returned `None` with 6 and 15 pages, then succeeded with 16. The service comparison also included the B3 causality correction. The allocator test has no dependency on other fixes.
 
-Baseline [`6b45561`](https://github.com/QIW9/sglang-kunlun/commit/6b45561853e4d140640b159d0393c95716668d1e). The test host has two P800 OAM devices, driver 5.0.21.43, SGLang 0.5.14, PyTorch 2.9.0 with torch_xmlir, kunlun_ops 0.1.204 and xspeedgate_ops 1.4.0.
+Capacity and kernel read width are separate quantities. Nine rows round up to 16, but only six rows cross a page boundary.
+
+TencentOS Server 3.2, two P800 OAM devices, driver 5.0.21.43. Python 3.10.22, SGLang 0.5.14, PyTorch 2.9.0+cu128 via torch_xmlir, kunlun_ops 0.1.204, xspeedgate_ops 1.4.0 and XCCL 3.1.8.1.
+
+See the regression test in [`test/test_kunlun_decode_allocator.py`](https://github.com/QIW9/sglang-kunlun/blob/363f42cb4ced26c360ee8abc10a733d0d71cfbd2/test/test_kunlun_decode_allocator.py).
