@@ -27,33 +27,18 @@ from __future__ import annotations
 import os
 
 import torch
-
 from sglang.srt.mem_cache.allocator import PagedTokenToKVPoolAllocator
 from sglang.srt.utils import get_bool_env_var, get_num_new_pages, next_power_of_2
 
 
-def _alloc_decode_torch_native(
-    page_size,
-    free_pages,
-    seq_lens,
-    last_loc,
-    bs,
-):
-    """Pure-torch alloc_decode, ported from the pre-refactor allocator patch.
-
-    Kept as an A/B reference for the xspeedgate_ops kernel: slicing free_pages
-    cannot read out of bounds, so a crash here would rule the kernel out.
-    """
-    pre_lens = seq_lens - 1
-    num_pages_after = (seq_lens + page_size - 1) // page_size
-    num_pages_before = (pre_lens + page_size - 1) // page_size
-    mask = (num_pages_after - num_pages_before) > 0
-    sum_new_pages = mask.sum()
-
-    out_indices = last_loc + 1
-    if sum_new_pages > 0:
-        out_indices[mask] = free_pages[:sum_new_pages] * page_size
-    return out_indices.to(torch.int64)
+def _alloc_decode_torch_native(page_size, new_pages, seq_lens_cpu, last_loc):
+    """Assign one page to each crossing row, in batch order."""
+    # Use the same host lengths as get_num_new_pages. A device-side nonzero
+    # or mask.sum().item() would synchronize the decode stream.
+    rows = (seq_lens_cpu % page_size == 1).nonzero(as_tuple=True)[0]
+    out = last_loc.to(torch.int64) + 1
+    out.index_copy_(0, rows.to(out.device, non_blocking=True), new_pages * page_size)
+    return out
 
 
 def _alloc_extend_kunlun_xdnn(
@@ -178,53 +163,45 @@ class KunlunPagedTokenToKVPoolAllocator(PagedTokenToKVPoolAllocator):
         seq_lens_cpu: torch.Tensor,
         last_loc: torch.Tensor,
     ):
-        """Allocate pages for decode tokens using the xspeedgate_ops kernel."""
+        """Allocate decode slots, falling back to Torch for short page lists."""
         if self.debug_mode:
             assert torch.all(
                 (last_loc + 2) % self.page_size == seq_lens % self.page_size
             )
-
-        bs = len(seq_lens)
-        if self.need_sort and bs > len(self.free_pages):
-            self.merge_and_sort_free()
 
         num_new_pages = get_num_new_pages(
             seq_lens=seq_lens_cpu,
             page_size=self.page_size,
             decode=True,
         )
-        if num_new_pages > len(self.free_pages):
-            self.merge_and_sort_free()
-        if num_new_pages > len(self.free_pages):
-            return None
-
-        out_indices = torch.empty((bs,), dtype=torch.int64, device=self.device)
         if num_new_pages == 0:
-            out_indices.copy_(last_loc + 1)
-            return out_indices
+            return (last_loc + 1).to(torch.int64)
 
-        # The kernel indexes free_pages over the padded range [0, bs_upper), so it
-        # needs bs_upper entries available even when num_new_pages is smaller.
+        bs = len(seq_lens)
         bs_upper = next_power_of_2(bs)
         if len(self.free_pages) < bs_upper:
             self.merge_and_sort_free()
-        if len(self.free_pages) < bs_upper:
+        if len(self.free_pages) < num_new_pages:
             return None
 
-        if get_bool_env_var("USE_TORCH_ALLOC_DECODE_KUNLUN", "false"):
+        # The kernel reads free_pages up to bs_upper, including padding.
+        # A shorter list can still satisfy every row crossing a page boundary.
+        if len(self.free_pages) < bs_upper or get_bool_env_var(
+            "USE_TORCH_ALLOC_DECODE_KUNLUN", "false"
+        ):
             out_indices = _alloc_decode_torch_native(
                 self.page_size,
-                self.free_pages,
-                seq_lens,
+                self.free_pages[:num_new_pages],
+                seq_lens_cpu,
                 last_loc,
-                bs,
             )
         else:
+            out_indices = torch.empty((bs,), dtype=torch.int64, device=self.device)
             torch.ops.xspeedgate_ops.alloc_decode_kernel(
                 seq_lens,
                 last_loc.contiguous(),
                 self.free_pages,
-                out_indices.contiguous(),
+                out_indices,
                 bs_upper,
                 self.page_size,
                 bs,
@@ -232,14 +209,6 @@ class KunlunPagedTokenToKVPoolAllocator(PagedTokenToKVPoolAllocator):
 
         if self.debug_mode:
             assert len(torch.unique(out_indices)) == len(out_indices)
-
-        num_new_pages = get_num_new_pages(
-            seq_lens=seq_lens_cpu,
-            page_size=self.page_size,
-            decode=True,
-        )
-        if num_new_pages > len(self.free_pages):
-            return None
 
         self.free_pages = self.free_pages[num_new_pages:]
         return out_indices
