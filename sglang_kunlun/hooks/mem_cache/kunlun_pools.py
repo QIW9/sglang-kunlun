@@ -121,6 +121,46 @@ class KunlunMHATokenToKVPool(MHATokenToKVPool):
         v4 = self.v_buffer[layer_id - self.start_layer]
         reshape_and_cache(k_bhd, v_bhd, k4, v4, loc.to(torch.int32), None, None, 0)
 
+    def set_kv_buffer_prefix_valid(
+        self,
+        layer: RadixAttention,
+        loc_2d: torch.Tensor,
+        commit_lens: torch.Tensor,
+        cache_k: torch.Tensor,
+        cache_v: torch.Tensor,
+        k_scale: Optional[float] = None,
+        v_scale: Optional[float] = None,
+        layer_id_override: Optional[int] = None,
+    ):
+        """Write only the accepted prefix of each dense draft block."""
+        if loc_2d.ndim != 2:
+            raise ValueError("loc_2d must be a batch of slot rows")
+        if commit_lens.shape != (loc_2d.shape[0],):
+            raise ValueError("commit_lens must match the loc_2d batch size")
+        if cache_k.shape[0] != loc_2d.numel() or cache_v.shape[0] != loc_2d.numel():
+            raise ValueError("Dense KV rows must match the number of slots")
+        if not loc_2d.numel():
+            return
+
+        # The upstream Triton path assumes token-major buffers. Compact the
+        # accepted rows before invoking the regular Kunlun paged writer.
+        slots = loc_2d.to(self.device, non_blocking=True)
+        lengths = commit_lens.to(self.device, non_blocking=True)
+        offsets = torch.arange(slots.shape[1], device=slots.device)
+        valid = offsets[None, :] < lengths[:, None]
+        rows = valid.flatten().nonzero(as_tuple=True)[0]
+        if not rows.numel():
+            return
+        self.set_kv_buffer(
+            layer,
+            slots.flatten().index_select(0, rows),
+            cache_k.index_select(0, rows),
+            cache_v.index_select(0, rows),
+            k_scale,
+            v_scale,
+            layer_id_override=layer_id_override,
+        )
+
     def get_contiguous_buf_infos(self):
         """PD transfers whole pages, including every head and page offset."""
         buffers = self.k_buffer + self.v_buffer
