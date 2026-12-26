@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.parametrize("mode", ["EXTEND", "MIXED", "SPLIT_PREFILL"])
 @pytest.mark.parametrize("prefix", [0, 128])
-def test_mixed_prefill(mode, prefix):
+def test_mixed_prefill(monkeypatch, mode, prefix):
     from sglang.srt.plugins import load_plugins
 
     load_plugins()
@@ -71,9 +71,20 @@ def test_mixed_prefill(mode, prefix):
         token_to_kv_pool=SimpleNamespace(get_kv_buffer=lambda _: (key, value)),
         _maybe_init_local_attn_metadata=lambda *args: None,
     )
-    KunlunAttentionBackend.init_forward_metadata(backend, batch)
+
+    def reject_readback(tensor, *args, **kwargs):
+        raise AssertionError("host lengths are already available")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(torch.Tensor, "cpu", reject_readback)
+        KunlunAttentionBackend.init_forward_metadata(backend, batch)
     meta = backend.forward_metadata
     extra = meta.extra_attn_metadata
+    assert extra.kv_lod_cpu is extra.cu_seqlens_k_cpu
+    assert extra.kv_lod_xpu is meta.cu_seqlens_k
+    assert extra.kv_lod_cpu.device.type == extra.cu_seqlens_q_cpu.device.type == "cpu"
+    if not prefix:
+        assert extra.cu_seqlens_q_cpu is extra.kv_lod_cpu
     for lod in (meta.cu_seqlens_q, extra.cu_seqlens_q_cpu):
         assert lod is not None
         assert lod.dtype == torch.int32 and lod.tolist() == [0, 3, 4]
