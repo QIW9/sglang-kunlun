@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: Paged prefill exposes future tokens during chunking and prefix reuse
 
 ## Bug Description
@@ -7,6 +9,8 @@
 Requests return HTTP 200 but identical inputs can change with chunking and batch composition. A 512-token Qwen3-0.6B example should produce `[59604, 151645]`. With 256-token chunks, the serial run adds a period and a concurrent run returns only `[151645]`. With Radix enabled, only 30 of 44 outputs match across 22 prompts run serially and concurrently.
 
 ## Steps to Reproduce
+
+Use this baseline to isolate the failure [`fix/kunlun-paged-kv-layout`](https://github.com/QIW9/sglang-kunlun/tree/48eea544d7a12d82e0cea78066994c4c489b9974).
 
 Apply B2 to unblock warm-up and omit the backend flag. Export `MODEL` as a local Qwen3-0.6B directory. Start with Radix disabled and the default prefill budget of 8,192 tokens.
 

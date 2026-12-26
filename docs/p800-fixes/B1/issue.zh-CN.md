@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: 标准入口拒绝显式指定已注册的 kunlun 后端
 
 ## Bug Description · 问题描述

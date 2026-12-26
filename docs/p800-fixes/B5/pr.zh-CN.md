@@ -1,10 +1,15 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] 对齐 FP16 与 BF16 混合缓存的写入和注意力计算精度
 
 ## PR Description · 变更说明
 
 [对应的 Issue 描述与复现步骤](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B5/issue.zh-CN.md) · [`a82448c`](https://github.com/QIW9/sglang-kunlun/commit/a82448c2ef1fecc5d753829a37ad5d54e91d7c96) · [`integration/p800-core...fix/kunlun-mixed-kv-dtype`](https://github.com/QIW9/sglang-kunlun/compare/integration/p800-core...fix/kunlun-mixed-kv-dtype)
 
-<!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
+本次改动以 [`integration/p800-core`](https://github.com/QIW9/sglang-kunlun/tree/c63ca664e4bf7d3c26849a24874c94abe7724b86) 为基线。分开提交时请先合入该分支包含的前置修复。
+
+<!-- FIX #xxxx -->
+<!-- 提交到目标仓库时，请用已分配的正式 Issue 编号替换上方占位并移除注释。 -->
 
 ### Problem and impact · 问题与影响
 
@@ -28,7 +33,7 @@ TencentOS Server 3.2，双卡 P800 OAM，驱动 5.0.21.43。Python 3.10.22，SGL
 
 ```bash
 git fetch origin integration/p800-core fix/kunlun-mixed-kv-dtype
-git switch fix/kunlun-mixed-kv-dtype
+git switch --detach origin/fix/kunlun-mixed-kv-dtype
 pre-commit run --from-ref origin/integration/p800-core --to-ref HEAD
 pytest -q test/test_kunlun_mixed_kv_dtype.py
 pytest -q test
@@ -36,7 +41,7 @@ pytest -q test
 
 ### Validation results · 验证结果
 
-该分支在 P800 环境运行 `pytest -q test`，43 项通过。
+该分支在 P800 环境运行 `pytest -q test`，43 项通过。独立的 PyTorch 2.9.0 CPU 环境中，14 项通过，29 项因设备或可选依赖要求跳过。
 
 - 新增真实设备测试覆盖 4 组精度组合和写入、直接预填充、分页预填充、解码 4 个阶段，原先 8 项失败、8 项通过。修复后 16 项均通过，另验证了不支持的类型报错和输入不被修改。
 - Qwen3-0.6B TP2 双向混合精度、两组分块 256、同精度 FP16 和 BF16 各为 44/44，共 264 条。最后一次调整后复跑原始配置和反向分块配置，各 44/44。

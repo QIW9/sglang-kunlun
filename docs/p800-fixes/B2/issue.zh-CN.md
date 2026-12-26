@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: 等维 K/V 缓存在首次写入时被 reshape_and_cache 拒绝
 
 ## Bug Description · 问题描述

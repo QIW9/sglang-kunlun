@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: Mixed model and KV dtypes fail decode graph capture and raw prefill
 
 ## Bug Description
@@ -7,6 +9,8 @@
 With an FP16 model and BF16 KV, both ranks allocate bfloat16 caches before the writer reads a missing `enable_int8_kv_cache` attribute. Bypassing only that lookup gets through graph capture, but warm-up then fails with `prefill_attention unimplemented`. Reversing the precision pair also fails in operator tests.
 
 ## Steps to Reproduce
+
+Use this baseline to isolate the failure [`integration/p800-core`](https://github.com/QIW9/sglang-kunlun/tree/c63ca664e4bf7d3c26849a24874c94abe7724b86).
 
 Use `integration/p800-core` to isolate this problem from launcher, layout and mask issues. Set `MODEL` to a local Qwen3-0.6B directory and leave decode graphs enabled.
 

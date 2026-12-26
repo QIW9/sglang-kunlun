@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Platform] Install Kunlun HTTP routes in every tokenizer worker
 
 ## PR Description
 
 [Related issue description and reproduction](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B4/issue.en.md) · [`9e5d3e3`](https://github.com/QIW9/sglang-kunlun/commit/9e5d3e318d9ff6ae24d06bf0d245989802ebc179) · [`main...fix/kunlun-tokenizer-worker-routes`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-tokenizer-worker-routes)
 
-<!-- When a matching issue is assigned in the target repository, use its actual number. FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- Replace the placeholder with the assigned issue number and remove the comment delimiters when submitting. -->
 
 ### Problem and impact
 
@@ -28,7 +31,7 @@ These commands assume a clean checkout with this fork as `origin` and a configur
 
 ```bash
 git fetch origin main fix/kunlun-tokenizer-worker-routes
-git switch fix/kunlun-tokenizer-worker-routes
+git switch --detach origin/fix/kunlun-tokenizer-worker-routes
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_worker_routes.py
 pytest -q test
@@ -36,7 +39,7 @@ pytest -q test
 
 ### Validation results
 
-On the P800 host, `pytest -q test` passed all 14 tests on this branch.
+On the P800 host, `pytest -q test` passed all 14 tests on this branch. In a separate PyTorch 2.9.0 CPU environment, 10 passed and 4 skipped for device or optional dependency requirements.
 
 - Nine new tests cover marker scope, exception cleanup, explicit-launch environment removal, callback ordering and route deduplication. Four failed before the fix.
 - Tested the standard and explicit launchers with two workers, plus a single-worker control, with the core fixes applied. Separate persistent connections verified all six routes and the expected TP and DP values on each process.

@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: 模型与缓存精度不同时，解码图捕获和首次预填充先后失败
 
 ## Bug Description · 问题描述
@@ -7,6 +9,8 @@
 FP16 模型配 BF16 缓存时，两个 rank 都已分配 bfloat16 缓存，随后写入路径访问不存在的 `enable_int8_kv_cache`。单独绕过此属性后图捕获成功，预热又报 `prefill_attention unimplemented`。反向混合精度的算子测试也会失败。
 
 ## Steps to Reproduce · 复现步骤
+
+用于隔离其他故障的复现基线为 [`integration/p800-core`](https://github.com/QIW9/sglang-kunlun/tree/c63ca664e4bf7d3c26849a24874c94abe7724b86)。
 
 检出 `integration/p800-core` 以排除启动、布局及掩码问题。设置 `MODEL` 为本地 Qwen3-0.6B，保留解码图。
 

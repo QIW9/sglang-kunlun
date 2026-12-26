@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] 按实际跨页行数分配解码页
 
 ## PR Description · 变更说明
 
 [对应的 Issue 描述与复现步骤](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B6/issue.zh-CN.md) · [`363f42c`](https://github.com/QIW9/sglang-kunlun/commit/363f42cb4ced26c360ee8abc10a733d0d71cfbd2) · [`main...fix/kunlun-decode-page-tail`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-decode-page-tail)
 
-<!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- 提交到目标仓库时，请用已分配的正式 Issue 编号替换上方占位并移除注释。 -->
 
 ### Problem and impact · 问题与影响
 
@@ -27,7 +30,7 @@ TencentOS Server 3.2，双卡 P800 OAM，驱动 5.0.21.43。Python 3.10.22，SGL
 
 ```bash
 git fetch origin main fix/kunlun-decode-page-tail
-git switch fix/kunlun-decode-page-tail
+git switch --detach origin/fix/kunlun-decode-page-tail
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_decode_allocator.py
 pytest -q test
@@ -35,7 +38,7 @@ pytest -q test
 
 ### Validation results · 验证结果
 
-该分支在 P800 环境运行 `pytest -q test`，11 项通过。
+该分支在 P800 环境运行 `pytest -q test`，11 项通过。独立的 PyTorch 2.9.0 CPU 环境中，7 项通过，4 项因设备或可选依赖要求跳过。
 
 - `pytest -q test/test_kunlun_decode_allocator.py` 的 6 个用例通过，涵盖确实不足、无需新页、已释放页和强制 Torch 路径。
 - P800 上对照 2530 组分配和释放，页大小覆盖 16、32、64、128、256。

@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: 分块或复用前缀时，分页预填充会让解码器看到后续 token
 
 ## Bug Description · 问题描述
@@ -7,6 +9,8 @@
 HTTP 返回 200，但同一输入会随分块和批次改变输出。Qwen3-0.6B 的 512 token 样例预期 `[59604, 151645]`，分块 256 时串行多出句号，并发只得到 `[151645]`。启用 Radix 时，22 个样例各跑串行和并发，44 条中只有 30 条完全一致。
 
 ## Steps to Reproduce · 复现步骤
+
+用于隔离其他故障的复现基线为 [`fix/kunlun-paged-kv-layout`](https://github.com/QIW9/sglang-kunlun/tree/48eea544d7a12d82e0cea78066994c4c489b9974)。
 
 先在基线上应用 B2 以完成预热，省略显式后端。将 `MODEL` 导出为本地 Qwen3-0.6B 目录。以下命令关闭 Radix，并保留 8192 token 的分块预算。
 

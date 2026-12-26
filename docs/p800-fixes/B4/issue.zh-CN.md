@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: 两个 tokenizer worker 下就绪、前向健康和实例信息路由返回 404
 
 ## Bug Description · 问题描述
@@ -7,6 +9,8 @@
 使用两个 tokenizer worker 时，`/ready`、`/health_forward` 和 `/get_instance_info` 都返回 404。`/health` 和 `/v1/models` 仍返回 200，生成结果 44/44 正确。依赖这些路由的网关无法判断实例是否可用。
 
 ## Steps to Reproduce · 复现步骤
+
+用于隔离其他故障的复现基线为 [`integration/p800-core`](https://github.com/QIW9/sglang-kunlun/tree/c63ca664e4bf7d3c26849a24874c94abe7724b86)。
 
 先应用 B2，或使用已合并 B1、B2、B3、B6 的 `integration/p800-core`。设置 `MODEL` 为 Qwen3-0.6B 目录，在独立实例中启动两个 worker。
 

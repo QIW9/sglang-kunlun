@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] Allocate decode pages for the rows crossing a boundary
 
 ## PR Description
 
 [Related issue description and reproduction](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B6/issue.en.md) · [`363f42c`](https://github.com/QIW9/sglang-kunlun/commit/363f42cb4ced26c360ee8abc10a733d0d71cfbd2) · [`main...fix/kunlun-decode-page-tail`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-decode-page-tail)
 
-<!-- When a matching issue is assigned in the target repository, use its actual number. FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- Replace the placeholder with the assigned issue number and remove the comment delimiters when submitting. -->
 
 ### Problem and impact
 
@@ -27,7 +30,7 @@ These commands assume a clean checkout with this fork as `origin` and a configur
 
 ```bash
 git fetch origin main fix/kunlun-decode-page-tail
-git switch fix/kunlun-decode-page-tail
+git switch --detach origin/fix/kunlun-decode-page-tail
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_decode_allocator.py
 pytest -q test
@@ -35,7 +38,7 @@ pytest -q test
 
 ### Validation results
 
-On the P800 host, `pytest -q test` passed all 11 tests on this branch.
+On the P800 host, `pytest -q test` passed all 11 tests on this branch. In a separate PyTorch 2.9.0 CPU environment, 7 passed and 4 skipped for device or optional dependency requirements.
 
 - All six cases in `pytest -q test/test_kunlun_decode_allocator.py` pass, including true exhaustion, zero demand, released pages and forced Torch execution.
 - Checked 2,530 allocation and release combinations on P800 across page sizes 16, 32, 64, 128 and 256.

@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: The standard launcher rejects the registered kunlun attention backend
 
 ## Bug Description

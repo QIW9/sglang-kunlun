@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: Decode exits with 15 free pages when the batch needs only six
 
 ## Bug Description
@@ -7,6 +9,8 @@
 Six of nine decode rows need a new page. The allocator treats the kernel’s padded read width of 16 as the minimum free capacity. Both ranks report `Decode out of memory` and the connection closes with 1,920 tokens, or 15 pages of 128 tokens, still available.
 
 ## Steps to Reproduce
+
+Use this baseline to isolate the failure [`fix/kunlun-paged-kv-layout`](https://github.com/QIW9/sglang-kunlun/tree/48eea544d7a12d82e0cea78066994c4c489b9974).
 
 Set `MODEL` to a local Qwen3-0.6B directory. Apply B2 to get past warm-up and omit the explicit backend to bypass B1. Start an isolated test server with 36 pages.
 

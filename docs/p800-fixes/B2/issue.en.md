@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: Equal-width K/V buffers fail the first reshape_and_cache call
 
 ## Bug Description

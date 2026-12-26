@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: Two tokenizer workers lose readiness, forward health and instance information routes
 
 ## Bug Description
@@ -7,6 +9,8 @@
 With two tokenizer workers, `/ready`, `/health_forward` and `/get_instance_info` return 404. Both `/health` and `/v1/models` return 200, and 44/44 generations match. Gateways relying on the missing routes cannot assess readiness or discover the instance.
 
 ## Steps to Reproduce
+
+Use this baseline to isolate the failure [`integration/p800-core`](https://github.com/QIW9/sglang-kunlun/tree/c63ca664e4bf7d3c26849a24874c94abe7724b86).
 
 Apply B2 or use `integration/p800-core`, which contains B1, B2, B3 and B6. Set `MODEL` to a Qwen3-0.6B directory and start an isolated two-worker server.
 

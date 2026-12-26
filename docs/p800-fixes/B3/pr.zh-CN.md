@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] 让两条预填充路径遵循注意力层的因果设置
 
 ## PR Description · 变更说明
 
 [对应的 Issue 描述与复现步骤](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B3/issue.zh-CN.md) · [`17781e1`](https://github.com/QIW9/sglang-kunlun/commit/17781e120407bd6f169657652243475038477718) · [`main...fix/kunlun-prefill-causality`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-prefill-causality)
 
-<!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- 提交到目标仓库时，请用已分配的正式 Issue 编号替换上方占位并移除注释。 -->
 
 ### Problem and impact · 问题与影响
 
@@ -27,7 +30,7 @@ TencentOS Server 3.2，双卡 P800 OAM，驱动 5.0.21.43。Python 3.10.22，SGL
 
 ```bash
 git fetch origin main fix/kunlun-prefill-causality
-git switch fix/kunlun-prefill-causality
+git switch --detach origin/fix/kunlun-prefill-causality
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_prefill_causality.py
 pytest -q test
@@ -35,7 +38,7 @@ pytest -q test
 
 ### Validation results · 验证结果
 
-该分支在 P800 环境运行 `pytest -q test`，11 项通过。
+该分支在 P800 环境运行 `pytest -q test`，11 项通过。独立的 PyTorch 2.9.0 CPU 环境中，1 项通过，10 项因设备或可选依赖要求跳过。
 
 - 算子测试从 3 失败、3 通过恢复到 6 通过，覆盖有无 128 token 前缀，以及解码器、编码器和交叉注意力。
 - 端到端复测同时使用 B2。Qwen3-0.6B 分块 256 从 35/44 到 44/44，Radix 从 30/44 到 44/44，长输入自然停止拼批从 45/57 到 57/57。4 个普通和 4 个流式单请求都匹配参考。

@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] Use paged MHA buffers and offload logical token slots
 
 ## PR Description
@@ -6,7 +8,8 @@
 
 Related to defect 2 of upstream [issue #36](https://github.com/baidu-baige/sglang-kunlun/issues/36). Scope is limited to the layout and offload issues below.
 
-<!-- When a matching issue is assigned in the target repository, use its actual number. FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- Replace the placeholder with the assigned issue number and remove the comment delimiters when submitting. -->
 
 ### Problem and impact
 
@@ -29,7 +32,7 @@ These commands assume a clean checkout with this fork as `origin` and a configur
 
 ```bash
 git fetch origin main fix/kunlun-paged-kv-layout
-git switch fix/kunlun-paged-kv-layout
+git switch --detach origin/fix/kunlun-paged-kv-layout
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_paged_kv.py
 pytest -q test
@@ -37,7 +40,7 @@ pytest -q test
 
 ### Validation results
 
-On the P800 host, `pytest -q test` passed all 11 tests on this branch.
+On the P800 host, `pytest -q test` passed all 11 tests on this branch. In a separate PyTorch 2.9.0 CPU environment, 5 passed and 6 skipped for device or optional dependency requirements.
 
 - `pytest -q test/test_kunlun_paged_kv.py` passes four CPU layout cases plus two real operator tests on P800. Coverage includes two layers, noncontiguous slots across pages, CPU offload, reverse-order restore and the reserved page.
 - With TP2, the explicit launcher, the default backend with graphs and page sizes 1 and 256 all reached readiness. Each run matched the CPU reference on all 44 complete output ID sequences.

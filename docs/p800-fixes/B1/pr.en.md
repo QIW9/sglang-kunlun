@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Platform][Attention] Expose the Kunlun attention choices on the standard launcher
 
 ## PR Description
 
 [Related issue description and reproduction](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B1/issue.en.md) · [`9785864`](https://github.com/QIW9/sglang-kunlun/commit/9785864acab64f9c185783b6af0f44dbaa72f471) · [`main...fix/kunlun-attention-cli`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-attention-cli)
 
-<!-- When a matching issue is assigned in the target repository, use its actual number. FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- Replace the placeholder with the assigned issue number and remove the comment delimiters when submitting. -->
 
 ### Problem and impact
 
@@ -27,7 +30,7 @@ These commands assume a clean checkout with this fork as `origin` and a configur
 
 ```bash
 git fetch origin main fix/kunlun-attention-cli
-git switch fix/kunlun-attention-cli
+git switch --detach origin/fix/kunlun-attention-cli
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_attention_cli.py
 pytest -q test
@@ -35,7 +38,7 @@ pytest -q test
 
 ### Validation results
 
-On the P800 host, `pytest -q test` passed all 8 tests on this branch.
+On the P800 host, `pytest -q test` passed all 8 tests on this branch. In a separate PyTorch 2.9.0 CPU environment, 4 passed and 4 skipped for device or optional dependency requirements.
 
 - Two of the three parser tests failed before the fix. All three now pass. The real SGLang parser accepted two backend names on each of three flags plus `float16`, `half` and `bf16` for KV storage.
 - B1 alone passed parsing and model loading, then encountered B2. With B2 applied, the standard launcher, a run specifying both phase flags and the explicit launcher all started. Each matched the CPU reference on 44/44 complete output ID sequences.

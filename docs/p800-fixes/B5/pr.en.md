@@ -1,10 +1,15 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] Align FP16 and BF16 cache writes and attention inputs
 
 ## PR Description
 
 [Related issue description and reproduction](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B5/issue.en.md) · [`a82448c`](https://github.com/QIW9/sglang-kunlun/commit/a82448c2ef1fecc5d753829a37ad5d54e91d7c96) · [`integration/p800-core...fix/kunlun-mixed-kv-dtype`](https://github.com/QIW9/sglang-kunlun/compare/integration/p800-core...fix/kunlun-mixed-kv-dtype)
 
-<!-- When a matching issue is assigned in the target repository, use its actual number. FIX #xxxx -->
+The diff starts at [`integration/p800-core`](https://github.com/QIW9/sglang-kunlun/tree/c63ca664e4bf7d3c26849a24874c94abe7724b86). When submitting individually, land its prerequisites first.
+
+<!-- FIX #xxxx -->
+<!-- Replace the placeholder with the assigned issue number and remove the comment delimiters when submitting. -->
 
 ### Problem and impact
 
@@ -28,7 +33,7 @@ These commands assume a clean checkout with this fork as `origin` and a configur
 
 ```bash
 git fetch origin integration/p800-core fix/kunlun-mixed-kv-dtype
-git switch fix/kunlun-mixed-kv-dtype
+git switch --detach origin/fix/kunlun-mixed-kv-dtype
 pre-commit run --from-ref origin/integration/p800-core --to-ref HEAD
 pytest -q test/test_kunlun_mixed_kv_dtype.py
 pytest -q test
@@ -36,7 +41,7 @@ pytest -q test
 
 ### Validation results
 
-On the P800 host, `pytest -q test` passed all 43 tests on this branch.
+On the P800 host, `pytest -q test` passed all 43 tests on this branch. In a separate PyTorch 2.9.0 CPU environment, 14 passed and 29 skipped for device or optional dependency requirements.
 
 - The four dtype combinations across writes, raw prefill, paged prefill and decode previously produced eight passes and eight failures. All 16 now pass. Additional checks cover unsupported storage and input preservation.
 - Qwen3-0.6B TP2 matched on 44/44 requests in each of six runs covering both mixed directions, both with 256-token chunks, and the FP16 and BF16 controls, 264 total. Repeated the original case and the reverse chunked case after the last adjustment, 44/44 each.

@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] Honor layer causality for raw and paged prefill
 
 ## PR Description
 
 [Related issue description and reproduction](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B3/issue.en.md) · [`17781e1`](https://github.com/QIW9/sglang-kunlun/commit/17781e120407bd6f169657652243475038477718) · [`main...fix/kunlun-prefill-causality`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-prefill-causality)
 
-<!-- When a matching issue is assigned in the target repository, use its actual number. FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- Replace the placeholder with the assigned issue number and remove the comment delimiters when submitting. -->
 
 ### Problem and impact
 
@@ -27,7 +30,7 @@ These commands assume a clean checkout with this fork as `origin` and a configur
 
 ```bash
 git fetch origin main fix/kunlun-prefill-causality
-git switch fix/kunlun-prefill-causality
+git switch --detach origin/fix/kunlun-prefill-causality
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_prefill_causality.py
 pytest -q test
@@ -35,7 +38,7 @@ pytest -q test
 
 ### Validation results
 
-On the P800 host, `pytest -q test` passed all 11 tests on this branch.
+On the P800 host, `pytest -q test` passed all 11 tests on this branch. In a separate PyTorch 2.9.0 CPU environment, 1 passed and 10 skipped for device or optional dependency requirements.
 
 - The operator suite went from three failures and three passes to six passes across decoder, encoder and cross attention with zero or 128 prefix tokens.
 - Service runs also used B2. Qwen3-0.6B improved from 35/44 to 44/44 at chunk size 256, 30/44 to 44/44 with Radix and 45/57 to 57/57 in long batches with natural stopping. Four plain HTTP and four streamed single requests matched the reference.

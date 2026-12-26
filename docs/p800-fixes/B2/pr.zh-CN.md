@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Kernel][Attention] 统一 Kunlun MHA 分页缓存布局并按槽位卸载
 
 ## PR Description · 变更说明
@@ -6,7 +8,8 @@
 
 与上游 [Issue #36](https://github.com/baidu-baige/sglang-kunlun/issues/36) 中第二项相关。本次仅覆盖下述布局和卸载问题。
 
-<!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- 提交到目标仓库时，请用已分配的正式 Issue 编号替换上方占位并移除注释。 -->
 
 ### Problem and impact · 问题与影响
 
@@ -29,7 +32,7 @@ TencentOS Server 3.2，双卡 P800 OAM，驱动 5.0.21.43。Python 3.10.22，SGL
 
 ```bash
 git fetch origin main fix/kunlun-paged-kv-layout
-git switch fix/kunlun-paged-kv-layout
+git switch --detach origin/fix/kunlun-paged-kv-layout
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_paged_kv.py
 pytest -q test
@@ -37,7 +40,7 @@ pytest -q test
 
 ### Validation results · 验证结果
 
-该分支在 P800 环境运行 `pytest -q test`，11 项通过。
+该分支在 P800 环境运行 `pytest -q test`，11 项通过。独立的 PyTorch 2.9.0 CPU 环境中，5 项通过，6 项因设备或可选依赖要求跳过。
 
 - `pytest -q test/test_kunlun_paged_kv.py` 在 CPU 上通过 4 个布局用例，在 P800 上另通过 2 个真实算子用例。覆盖两层、非连续槽位、跨页、CPU 卸载、倒序回填和保留页。
 - TP2 显式入口、默认后端启用图、页大小 1 和 256 四组均就绪，每组 44/44 个输出与 CPU 参考的完整 token ID 一致。

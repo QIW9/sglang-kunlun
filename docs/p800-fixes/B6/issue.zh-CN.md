@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # bug: 解码实际只需 6 页，空闲 15 页时双卡服务仍报告显存耗尽并退出
 
 ## Bug Description · 问题描述
@@ -7,6 +9,8 @@
 9 条请求同时解码，6 条需要新页。分配器把内核补齐到 16 行的读取需求当作最低可用容量，两卡均报 `Decode out of memory`，连接断开。此时日志仍显示 1920 个可用 token，按每页 128 个 token 计算还有 15 页。
 
 ## Steps to Reproduce · 复现步骤
+
+用于隔离其他故障的复现基线为 [`fix/kunlun-paged-kv-layout`](https://github.com/QIW9/sglang-kunlun/tree/48eea544d7a12d82e0cea78066994c4c489b9974)。
 
 使用 Qwen3-0.6B 的本地目录作为 `MODEL`。在基线上先应用 B2 让服务通过预热，省略显式后端参数以绕过 B1。使用 36 页的小池启动独立测试实例。
 

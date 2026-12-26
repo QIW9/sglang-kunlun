@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Platform][Attention] 在标准启动入口公开昆仑注意力后端选项
 
 ## PR Description · 变更说明
 
 [对应的 Issue 描述与复现步骤](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B1/issue.zh-CN.md) · [`9785864`](https://github.com/QIW9/sglang-kunlun/commit/9785864acab64f9c185783b6af0f44dbaa72f471) · [`main...fix/kunlun-attention-cli`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-attention-cli)
 
-<!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- 提交到目标仓库时，请用已分配的正式 Issue 编号替换上方占位并移除注释。 -->
 
 ### Problem and impact · 问题与影响
 
@@ -27,7 +30,7 @@ TencentOS Server 3.2，双卡 P800 OAM，驱动 5.0.21.43。Python 3.10.22，SGL
 
 ```bash
 git fetch origin main fix/kunlun-attention-cli
-git switch fix/kunlun-attention-cli
+git switch --detach origin/fix/kunlun-attention-cli
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_attention_cli.py
 pytest -q test
@@ -35,7 +38,7 @@ pytest -q test
 
 ### Validation results · 验证结果
 
-该分支在 P800 环境运行 `pytest -q test`，8 项通过。
+该分支在 P800 环境运行 `pytest -q test`，8 项通过。独立的 PyTorch 2.9.0 CPU 环境中，4 项通过，4 项因设备或可选依赖要求跳过。
 
 - 修复前 3 个解析器测试中 2 个失败，修复后 3 个通过。实际 SGLang 解析器验证了 3 个参数各 2 个后端，以及 `float16`、`half`、`bf16`。
 - 单独应用 B1 后，标准入口通过解析和模型加载，随后遇到 B2。叠加 B2 后，标准入口、同时指定 prefill 和 decode、显式入口均启动成功，每组 44/44 条输出与 CPU 参考完全一致。

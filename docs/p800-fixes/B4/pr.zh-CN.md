@@ -1,10 +1,13 @@
+<!-- Copyright (c) 2026 SGLang Kunlun Contributors. All rights reserved. -->
+
 # [Bugfix][Platform] 在每个 tokenizer worker 中安装昆仑 HTTP 路由
 
 ## PR Description · 变更说明
 
 [对应的 Issue 描述与复现步骤](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B4/issue.zh-CN.md) · [`9e5d3e3`](https://github.com/QIW9/sglang-kunlun/commit/9e5d3e318d9ff6ae24d06bf0d245989802ebc179) · [`main...fix/kunlun-tokenizer-worker-routes`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-tokenizer-worker-routes)
 
-<!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
+<!-- FIX #xxxx -->
+<!-- 提交到目标仓库时，请用已分配的正式 Issue 编号替换上方占位并移除注释。 -->
 
 ### Problem and impact · 问题与影响
 
@@ -28,7 +31,7 @@ TencentOS Server 3.2，双卡 P800 OAM，驱动 5.0.21.43。Python 3.10.22，SGL
 
 ```bash
 git fetch origin main fix/kunlun-tokenizer-worker-routes
-git switch fix/kunlun-tokenizer-worker-routes
+git switch --detach origin/fix/kunlun-tokenizer-worker-routes
 pre-commit run --from-ref origin/main --to-ref HEAD
 pytest -q test/test_kunlun_worker_routes.py
 pytest -q test
@@ -36,7 +39,7 @@ pytest -q test
 
 ### Validation results · 验证结果
 
-该分支在 P800 环境运行 `pytest -q test`，14 项通过。
+该分支在 P800 环境运行 `pytest -q test`，14 项通过。独立的 PyTorch 2.9.0 CPU 环境中，10 项通过，4 项因设备或可选依赖要求跳过。
 
 - 9 个新测试覆盖标记作用域、异常恢复、显式入口的变量清理、钩子触发顺序和路由去重。修复前有 4 个失败。
 - 在核心修复组合上分别验证标准入口双 worker、显式入口双 worker 和单 worker。用独立长连接核对每个进程，六个路由均返回 200，实例信息包含正确的 TP 和 DP 配置。
