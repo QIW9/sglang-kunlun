@@ -4,6 +4,8 @@
 
 [对应的 Issue 描述与复现步骤](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B2/issue.zh-CN.md) · [`48eea54`](https://github.com/QIW9/sglang-kunlun/commit/48eea544d7a12d82e0cea78066994c4c489b9974) · [`main...fix/kunlun-paged-kv-layout`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-paged-kv-layout)
 
+与上游 [Issue #36](https://github.com/baidu-baige/sglang-kunlun/issues/36) 中第二项相关。本次仅覆盖下述布局和卸载问题。
+
 <!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
 
 ### Problem and impact · 问题与影响

@@ -4,6 +4,8 @@
 
 [Related issue description and reproduction](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B2/issue.en.md) · [`48eea54`](https://github.com/QIW9/sglang-kunlun/commit/48eea544d7a12d82e0cea78066994c4c489b9974) · [`main...fix/kunlun-paged-kv-layout`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-paged-kv-layout)
 
+Related to defect 2 of upstream [issue #36](https://github.com/baidu-baige/sglang-kunlun/issues/36). Scope is limited to the layout and offload issues below.
+
 <!-- When a matching issue is assigned in the target repository, use its actual number. FIX #xxxx -->
 
 ### Problem and impact
