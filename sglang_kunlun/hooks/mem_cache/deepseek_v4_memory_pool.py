@@ -47,7 +47,6 @@ import logging
 import os
 
 import torch
-
 from sglang.srt.plugins.hook_registry import HookType, plugin_hook
 
 from ._align import alloc_2m_aligned, empty_cache
@@ -55,8 +54,10 @@ from ._align import alloc_2m_aligned, empty_cache
 logger = logging.getLogger(__name__)
 
 
+_KV_ELEMENTS_PER_TOKEN = 448 + 64
 
-def _is_bf16(self) -> bool:
+
+def _is_16bit(self) -> bool:
     return getattr(self, "store_dtype", None) in (torch.bfloat16, torch.float16)
 
 
@@ -65,9 +66,9 @@ def _is_bf16(self) -> bool:
     type=HookType.AROUND,
 )
 def get_bytes_per_token_kunlun(original_fn, self):
-    """bf16-512 layout: 512 bf16 elements per token (nope 448 + rope 64), no scale."""
-    if _is_bf16(self):
-        return 512
+    """Report the byte width of a token, including both NoPE and RoPE."""
+    if _is_16bit(self):
+        return _KV_ELEMENTS_PER_TOKEN * self.store_dtype.itemsize
     return original_fn(self)
 
 
@@ -76,19 +77,24 @@ def get_bytes_per_token_kunlun(original_fn, self):
     type=HookType.AROUND,
 )
 def create_buffer_kunlun(original_fn, self, *, num_pages):
-    """Allocate the KV pool 2MB-aligned, in the bf16-512 layout when store_dtype is bf16."""
-    if _is_bf16(self):
+    """Allocate a 2MB-aligned pool, with 512 elements per FP16/BF16 token."""
+    if _is_16bit(self):
         # Build the layout here rather than calling the original: its fp8-584 buffer
         # would be discarded anyway, and it is pool-sized.
-        self.kv_cache_total_dim = 512
-        self.bytes_per_page_padded = self.page_size * 512  # elements/page
+        # The attention view uses elements, while host mirrors use byte strides.
+        self.kv_cache_total_dim = _KV_ELEMENTS_PER_TOKEN
+        elements_per_page = self.page_size * self.kv_cache_total_dim
+        self.bytes_per_page_padded = elements_per_page * self.store_dtype.itemsize
         logger.info(
-            "sglang-kunlun: DSV4 bf16 KV pool create_buffer page_size=%d "
+            "sglang-kunlun: DSV4 16-bit KV pool create_buffer page_size=%d "
             "elems_per_page=%d store_dtype=%s num_pages=%d",
-            self.page_size, self.page_size * 512, self.store_dtype, num_pages,
+            self.page_size,
+            elements_per_page,
+            self.store_dtype,
+            num_pages,
         )
         return alloc_2m_aligned(
-            (num_pages, self.page_size * 512), self.store_dtype, self.device
+            (num_pages, elements_per_page), self.store_dtype, self.device
         )
     buf = original_fn(self, num_pages=num_pages)
     if not isinstance(buf, torch.Tensor):
@@ -142,7 +148,8 @@ def _log_infos(tag, lens):
     from collections import Counter
 
     logger.warning(
-        "sglang-kunlun[bufinfo:%s]: n=%d sizes=%s", tag, len(lens), dict(Counter(lens)))
+        "sglang-kunlun[bufinfo:%s]: n=%d sizes=%s", tag, len(lens), dict(Counter(lens))
+    )
 
 
 @plugin_hook(
