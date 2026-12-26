@@ -12,6 +12,7 @@ Point `MODEL` at a local Qwen3-0.6B directory. Use the plugin entry point to get
 
 ```bash
 source setup_env.sh
+export XPU_VISIBLE_DEVICES=0,1 CUDA_VISIBLE_DEVICES=0,1
 unset SGLANG_PLATFORM SGLANG_USE_XPU
 python -m sglang_kunlun.launch \
   --model-path "$MODEL" --host 127.0.0.1 --port 31027 \

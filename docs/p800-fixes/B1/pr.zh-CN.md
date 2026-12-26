@@ -1,0 +1,97 @@
+# [Bugfix][Platform][Attention] 在标准启动入口公开昆仑注意力后端选项
+
+## PR Description · 变更说明
+
+[对应的 Issue 描述与复现步骤](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B1/issue.zh-CN.md) · [`9785864`](https://github.com/QIW9/sglang-kunlun/commit/9785864acab64f9c185783b6af0f44dbaa72f471) · [`main...fix/kunlun-attention-cli`](https://github.com/QIW9/sglang-kunlun/compare/main...fix/kunlun-attention-cli)
+
+<!-- 提交到目标仓库时，如已有对应 Issue，请替换为实际编号。 FIX #xxxx -->
+
+### Problem and impact · 问题与影响
+
+按 README 的方式通过已安装的插件发现平台，执行 `python -m sglang.launch_server --attention-backend kunlun` 时，解析器以状态码 2 退出，并提示 `invalid choice: 'kunlun'`。插件入口和省略该参数的启动流程能继续执行，两个入口的行为不一致。
+
+错误发生在 argparse 解析时，此时尚未分配 KV 缓存。可先用 `--help` 检查三组选项，再用相同模型目录启动。
+
+### Implementation · 修复方案
+
+在现有 `add_cli_args_kunlun` 钩子调用原函数后，按参数目标名补齐三个后端选项和 KV 精度别名。每个选项使用独立列表，重复执行不产生重复值。未指定候选集合时保留自由输入。
+
+- [`sglang_kunlun/hooks/server_args.py`](https://github.com/QIW9/sglang-kunlun/blob/9785864acab64f9c185783b6af0f44dbaa72f471/sglang_kunlun/hooks/server_args.py)
+- [`test/test_kunlun_attention_cli.py`](https://github.com/QIW9/sglang-kunlun/blob/9785864acab64f9c185783b6af0f44dbaa72f471/test/test_kunlun_attention_cli.py)
+
+### Test environment and commands · 测试环境与命令
+
+TencentOS Server 3.2，双卡 P800 OAM，驱动 5.0.21.43。Python 3.10.22，SGLang 0.5.14，PyTorch 2.9.0+cu128 经 torch_xmlir 适配，kunlun_ops 0.1.204，xspeedgate_ops 1.4.0，XCCL 3.1.8.1。
+
+以下命令假设 `origin` 指向该 fork，已配置昆仑运行时和插件，工作区干净。
+
+```bash
+git fetch origin main fix/kunlun-attention-cli
+git switch fix/kunlun-attention-cli
+pre-commit run --from-ref origin/main --to-ref HEAD
+pytest -q test/test_kunlun_attention_cli.py
+pytest -q test
+```
+
+### Validation results · 验证结果
+
+该分支在 P800 环境运行 `pytest -q test`，8 项通过。
+
+- 修复前 3 个解析器测试中 2 个失败，修复后 3 个通过。实际 SGLang 解析器验证了 3 个参数各 2 个后端，以及 `float16`、`half`、`bf16`。
+- 单独应用 B1 后，标准入口通过解析和模型加载，随后遇到 B2。叠加 B2 后，标准入口、同时指定 prefill 和 decode、显式入口均启动成功，每组 44/44 条输出与 CPU 参考完全一致。
+
+### Compatibility and limits · 兼容性与验证边界
+
+不设置平台环境变量，不改变其他参数的共享 choices。仅验证了 `kunlun_dsv4` 的参数解析，模型生成测试使用 `kunlun`。
+
+---
+
+## Checklist (Required) · 必填检查清单
+
+- [x] 所有变更文件已通过 [`pre-commit`](https://github.com/baidu-baige/sglang-kunlun/blob/main/CONTRIBUTING.md) 检查。
+- [x] 使用 `git commit -s` 签署提交。
+- [x] PR 标题已使用下列分类前缀。
+
+---
+
+## PR Type · 变更类型
+
+- `[Bugfix]` – 缺陷修复
+- `[Platform]` – 平台启动及集成
+- `[Attention]` – 注意力后端和 KV 缓存访问
+
+---
+
+<details>
+<summary><b>Detailed Checklist (Click to Expand) · 详细检查清单</b></summary>
+
+<h3>1. 代码质量</h3>
+
+<ul>
+    <li>通过 <code>pre-commit</code> 检查，包括静态检查和格式化。</li>
+    <li>关键行为有注释，变更范围和兼容性说明可供维护者核对。</li>
+    <li>检查代码结构、可读性和可维护性。</li>
+</ul>
+
+<h3>2. 测试</h3>
+
+<ul>
+    <li>新增或更新相关单元测试。</li>
+    <li>按适用范围运行集成测试，未覆盖的场景列在上文。</li>
+    <li>检查已有测试仍通过。</li>
+</ul>
+
+<h3>3. DCO 合规</h3>
+
+<p>本项目遵循 <a href="https://github.com/baidu-baige/sglang-kunlun/blob/main/DCO">Developer Certificate of Origin</a>。</p>
+
+<ul>
+    <li>每个提交均包含 <code>Signed-off-by:</code> 行。</li>
+    <li>使用 <code>git commit -s</code> 添加签署信息。</li>
+</ul>
+
+<h3>4. 评审</h3>
+
+<p>维护者可要求重构代码、补充测试、说明设计取舍，或建议改进性能、稳定性及可维护性。</p>
+
+</details>

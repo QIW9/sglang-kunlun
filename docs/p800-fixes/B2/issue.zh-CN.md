@@ -12,6 +12,7 @@ Qwen3-0.6B 双卡加载完成后，两端在第一次 forward 时报 `Tensor key
 
 ```bash
 source setup_env.sh
+export XPU_VISIBLE_DEVICES=0,1 CUDA_VISIBLE_DEVICES=0,1
 unset SGLANG_PLATFORM SGLANG_USE_XPU
 python -m sglang_kunlun.launch \
   --model-path "$MODEL" --host 127.0.0.1 --port 31027 \
