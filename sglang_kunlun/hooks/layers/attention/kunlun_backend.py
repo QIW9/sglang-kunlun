@@ -1083,7 +1083,10 @@ class KunlunAttentionBackend(AttentionBackend):
 
         # Use Flash Attention for prefill
         if not self.use_mla:
-            # Do multi-head attention
+            # Prefill multiplies the built-in inverse-square-root scale by
+            # alpha. Speculative attention accepts the absolute scale instead.
+            default_scale = layer.head_dim**-0.5
+            scale = getattr(layer, "scaling", default_scale)
             key_cache, value_cache = self.token_to_kv_pool.get_kv_buffer(layer.layer_id)
             # key_cache = key_cache.view(
             #     -1, self.page_size, layer.tp_k_head_num, layer.head_dim
@@ -1142,7 +1145,7 @@ class KunlunAttentionBackend(AttentionBackend):
                         max_context_len=page_table.shape[1] * self.page_size,
                         head_num=head_num,
                         head_dim=head_dim,
-                        scale=0.0,
+                        scale=scale,
                         kv_head_num=kv_head_num,
                         block_size=self.page_size,
                         max_num_blocks_per_seq=page_table.shape[1],
@@ -1174,7 +1177,7 @@ class KunlunAttentionBackend(AttentionBackend):
                         max_context_len=page_table.shape[1] * self.page_size,
                         head_num=head_num,
                         head_dim=head_dim,
-                        scale=0.0,
+                        scale=scale,
                         kv_head_num=kv_head_num,
                         block_size=self.page_size,
                         max_num_blocks_per_seq=page_table.shape[1],
@@ -1243,6 +1246,7 @@ class KunlunAttentionBackend(AttentionBackend):
                     v=value_cache,
                     out=o_,
                     is_causal=causal,
+                    alpha=scale / default_scale,
                     is_prefix_cache=True,
                     block_table=page_table,
                     context_qlen_lod_cpu=context_seq_lod_cpu,
@@ -1297,6 +1301,7 @@ class KunlunAttentionBackend(AttentionBackend):
                     v=v,
                     out=o_,
                     is_causal=causal,
+                    alpha=scale / default_scale,
                     is_prefix_cache=False,
                     context_qlen_lod_cpu=context_seq_lod_cpu,
                     context_qlen_lod_xpu=context_seq_lod_xpu,
@@ -1681,7 +1686,7 @@ class KunlunAttentionBackend(AttentionBackend):
                     max_context_len=page_table.shape[1] * self.page_size,
                     head_num=head_num,
                     head_dim=head_dim,
-                    scale=0.0,
+                    scale=getattr(layer, "scaling", 0.0),
                     kv_head_num=kv_head_num,
                     block_size=self.page_size,
                     max_num_blocks_per_seq=page_table.shape[1],
