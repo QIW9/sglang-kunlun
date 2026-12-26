@@ -17,7 +17,7 @@
 # limitations under the License.
 """Kunlun MoE top-k hooks.
 
-Two functional differences vs upstream:
+Functional differences vs upstream:
   * The fused sigmoid+grouped-topk+norm JIT kernel
     (``sglang.jit_kernel.grouped_topk.grouped_topk``) is replaced with
     ``kunlun_ops.moe_sigmoid_group_topk_norm`` — the upstream JIT path nvcc-
@@ -26,32 +26,35 @@ Two functional differences vs upstream:
     exactly like upstream; the per-block routing statistic that Kunlun's MoE
     needs is regenerated on demand in ``unquant.py`` via
     ``kunlun_ops.gen_block_statistic`` (so dropping it here is fine).
+  * Multi-group biased routing uses the same Kunlun operator directly.
+    The upstream dispatcher may choose FlashInfer based on CUDA capability.
   * ``select_experts`` returns a Kunlun-specific ``StandardTopKOutput``
     that carries the extra ``block_statistic`` field alongside the
     standard ``topk_weights`` / ``topk_ids`` / ``router_logits``.
 """
+
 from __future__ import annotations
 
+from typing import NamedTuple, Optional
+
 import torch
-from sglang.srt.plugins.hook_registry import HookType, plugin_hook
+from sglang.srt.eplb import expert_location_dispatch
+from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
+from sglang.srt.eplb.expert_location_dispatch import ExpertLocationDispatchInfo
 from sglang.srt.layers.moe import get_moe_runner_backend
 from sglang.srt.layers.moe.topk import (
     TopKConfig,
     TopKOutputFormat,
-    biased_grouped_topk,
-    _use_aiter,
     _post_process_topk_ids,
-    grouped_topk,
-    fused_topk_native,
-    fused_topk,
-    fused_topk_softmax_torch_raw_logits,
+    _use_aiter,
+    biased_grouped_topk,
     biased_topk_impl,
+    fused_topk,
+    fused_topk_native,
+    fused_topk_softmax_torch_raw_logits,
+    grouped_topk,
 )
-from typing import Optional, NamedTuple, Tuple
-from sglang.srt.eplb import expert_location_dispatch
-from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
-from sglang.srt.eplb.expert_location_dispatch import ExpertLocationDispatchInfo
-import kunlun_ops
+from sglang.srt.plugins.hook_registry import HookType, plugin_hook
 
 
 class StandardTopKOutput(NamedTuple):
@@ -132,6 +135,47 @@ def select_experts_kunlun(
                 routed_scaling_factor=routed_scaling_factor,
                 apply_routed_scaling_factor_on_output=apply_routed_scaling_factor_on_output,
             )
+        elif (
+            0 < num_routed_topk <= 8
+            and router_logits.shape[1] <= 512
+            and (num_expert_group != 1 or router_logits.shape[1] != 384)
+        ):
+            # SGLang may import FlashInfer even when its support flag is
+            # disabled. Route through Kunlun before the CUDA dispatch check.
+            from sglang_kunlun.kernels.kernel_ops import grouped_topk as kunlun_topk
+
+            scale = (
+                routed_scaling_factor
+                if apply_routed_scaling_factor_on_output
+                and routed_scaling_factor is not None
+                else 1.0
+            )
+            # Leave the dedicated single-group Kimi gate to its own adapter.
+            topk_weights, topk_ids = kunlun_topk(
+                router_logits.float(),
+                correction_bias,
+                num_expert_group,
+                topk_group,
+                num_routed_topk,
+                renormalize,
+                scale,
+            )
+            if num_fused_shared_experts:
+                # Shared slots follow routed experts. DeepEP can remap these
+                # logical IDs to rank-local slots in _post_process_topk_ids.
+                shared_ids = torch.arange(
+                    router_logits.shape[1],
+                    router_logits.shape[1] + num_fused_shared_experts,
+                    dtype=topk_ids.dtype,
+                    device=topk_ids.device,
+                ).expand(router_logits.shape[0], -1)
+                shared_weights = topk_weights.sum(1, keepdim=True) / (
+                    routed_scaling_factor or 1.0
+                )
+                topk_ids = torch.cat((topk_ids, shared_ids), dim=1)
+                topk_weights = torch.cat(
+                    (topk_weights, shared_weights.expand_as(shared_ids)), dim=1
+                )
         else:
             topk_weights, topk_ids = biased_grouped_topk(
                 hidden_states=hidden_states,
