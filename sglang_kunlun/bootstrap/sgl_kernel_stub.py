@@ -176,20 +176,34 @@ def install() -> None:
     #   (torch.ops.sgl_kernel.*) only available in the CUDA sgl_kernel build
     #   (NSA path). They are intentionally left as _StubModule callables and
     #   will raise NotImplementedError if called.
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import fast_topk as _fast_topk
     from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import (
-        fast_topk as _fast_topk,
         moe_fused_gate as _moe_fused_gate,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import (
+        topk_sigmoid as _topk_sigmoid,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.top_k import (
+        topk_softmax as _topk_softmax,
     )
 
     for module in (root, sys.modules["sgl_kernel.top_k"]):
         module.fast_topk = _fast_topk  # type: ignore[attr-defined]
         module.moe_fused_gate = _moe_fused_gate  # type: ignore[attr-defined]
 
+    for module in (root, sys.modules["sgl_kernel.moe"]):
+        module.topk_sigmoid = _topk_sigmoid
+        module.topk_softmax = _topk_softmax
+
     # Bind real Kunlun implementations for sgl_kernel sampling APIs used by
     # eagle_info_v2.py:sample() in the non-greedy (top-k/top-p) path.
     from sglang_kunlun.kernels.sgl_kernel_kunlun.sampling import (
         top_k_renorm_prob as _top_k_renorm_prob,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.sampling import (
         top_p_renorm_prob as _top_p_renorm_prob,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.sampling import (
         tree_speculative_sampling_target_only as _tree_spec_sampling,
     )
 
@@ -200,6 +214,8 @@ def install() -> None:
 
     from sglang_kunlun.kernels.sgl_kernel_kunlun.speculative import (
         build_tree_kernel_efficient as _build_tree_kernel_efficient,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.speculative import (
         verify_tree_greedy as _verify_tree_greedy,
     )
 
@@ -212,8 +228,8 @@ def install() -> None:
     )
     from sglang_kunlun.kernels.sgl_kernel_kunlun.layernorm import (
         fused_add_rmsnorm as _fused_add_rmsnorm,
-        rmsnorm as _rmsnorm,
     )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.layernorm import rmsnorm as _rmsnorm
 
     for module in (root, sys.modules["sgl_kernel.elementwise"]):
         module.fused_add_rmsnorm = _fused_add_rmsnorm  # type: ignore[attr-defined]
@@ -223,6 +239,7 @@ def install() -> None:
     # KUNLUN-MTP: sgl_kernel.utils.is_arch_support_pdl
     def _is_arch_support_pdl():
         return False
+
     for module in (root, sys.modules["sgl_kernel.utils"]):
         module.is_arch_support_pdl = _is_arch_support_pdl
 
@@ -245,4 +262,3 @@ def install_flash_mla_shim() -> None:
     from sglang_kunlun.kernels.flash_mla_shim import install as _install
 
     _install()
-
