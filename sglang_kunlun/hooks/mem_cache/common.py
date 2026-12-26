@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import torch
-
 from sglang.srt.plugins.hook_registry import HookType, plugin_hook
 from sglang.srt.utils import get_num_new_pages, next_power_of_2
 
@@ -45,6 +44,9 @@ def alloc_extend_kunlun(
             (last_loc + 1) % self.page_size == prefix_lens % self.page_size
         )
 
+    if extend_num_tokens == 0:
+        return torch.empty((0,), dtype=torch.int64, device=self.device)
+
     bs = len(prefix_lens)
     if self.need_sort and extend_num_tokens // self.page_size + bs + 1 > len(
         self.free_pages
@@ -64,6 +66,13 @@ def alloc_extend_kunlun(
     if num_new_pages > len(self.free_pages):
         return None
 
+    # XDNN rejects an empty tensor even when all new slots fit in
+    # existing pages. Capacity was checked above, so this placeholder
+    # cannot be allocated or enter the free list.
+    pages = self.free_pages
+    if pages.numel() == 0:
+        pages = pages.new_zeros(1)
+
     out_indices = torch.empty(
         (extend_num_tokens,), dtype=torch.int64, device=self.device
     )
@@ -73,7 +82,7 @@ def alloc_extend_kunlun(
         prefix_lens,
         seq_lens,
         last_loc,
-        self.free_pages,
+        pages,
         out_indices,
         next_power_of_2(bs),
         self.page_size,
