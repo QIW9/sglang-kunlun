@@ -1228,15 +1228,26 @@ def assign_draft_cache_locs_page_size_1(
     ``topk * speculative_num_steps`` slots per request via xspeedgate_ops.
     """
 
+    if out_cache_loc.numel() == 0:
+        return
+    # EAGLE allocates INT64 locations, but the vendor op writes INT32
+    # in place. Keep the converted output and copy it back to the caller.
+    dest = out_cache_loc
+    if dest.dtype != torch.int32 or not dest.is_contiguous():
+        dest = torch.empty(
+            out_cache_loc.shape, dtype=torch.int32, device=out_cache_loc.device
+        )
     torch.ops.xspeedgate_ops.assign_draft_cache_locs_page_size_1(
         req_pool_indices,
         req_to_token,
         seq_lens,
-        out_cache_loc.to(torch.int32),
+        dest,
         pool_len,
         topk,
         speculative_num_steps,
     )
+    if dest is not out_cache_loc:
+        out_cache_loc.copy_(dest)
 
 
 # [Dropped for 0.5.14] ``fill_new_verified_id`` no longer exists upstream; the
