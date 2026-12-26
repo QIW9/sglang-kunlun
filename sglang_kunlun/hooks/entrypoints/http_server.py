@@ -151,18 +151,31 @@ def install_routes(hs=None) -> None:
                 log_metrics=False,
             )
 
-        async def gen():
+        async def gen() -> bool:
             async for _ in tm.generate_request(gri, request):
-                break
+                return True
+            return False
 
-        task = asyncio.create_task(gen())
-
-        # Any response from the detokenizer/scheduler means the server is healthy.
+        # A busy scheduler can skip this probe. In that case any other
+        # response still counts as a heartbeat, as in the upstream handler.
         tic = time.time()
+        deadline = time.monotonic() + hs.HEALTH_CHECK_TIMEOUT
+        task = asyncio.create_task(gen())
         try:
-            while time.time() < tic + hs.HEALTH_CHECK_TIMEOUT:
-                await asyncio.sleep(1)
-                if tm.last_receive_tstamp > tic:
+            while (remaining := deadline - time.monotonic()) > 0:
+                interval = min(1.0, remaining)
+                if not task.done():
+                    await asyncio.wait({task}, timeout=interval)
+                else:
+                    # An empty or failed stream must not cause a busy loop.
+                    await asyncio.sleep(interval)
+                responded = (
+                    task.done()
+                    and not task.cancelled()
+                    and task.exception() is None
+                    and task.result()
+                )
+                if responded or tm.last_receive_tstamp > tic:
                     tm.server_status = hs.ServerStatus.Up
                     return Response(status_code=200)
         finally:
