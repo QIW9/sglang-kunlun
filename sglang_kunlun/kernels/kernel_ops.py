@@ -450,6 +450,32 @@ def hadamard_transform(x: torch.Tensor, scale: float = 1.0) -> torch.Tensor:
     return out
 
 
+def _write_expert_activation(
+    values: torch.Tensor,
+    out: Optional[torch.Tensor],
+    expert_ids: torch.Tensor,
+    expert_step: int,
+) -> torch.Tensor:
+    """Skip rows with expert -1, including the last partially filled block."""
+    if expert_step < 1:
+        raise ValueError("expert_step must be positive")
+    rows = values.numel() // values.shape[-1]
+    if expert_ids.numel() * expert_step < rows:
+        raise ValueError("expert_ids does not cover all activation rows")
+    if out is None:
+        out = torch.zeros_like(values)
+    # Keep the shape static for graph replay and preserve caller-owned rows.
+    ids = expert_ids.reshape(-1)
+    if expert_step == 1:
+        ids = ids[:rows]
+    else:
+        row_indices = torch.arange(rows, device=values.device) // expert_step
+        ids = ids[row_indices]
+    active = (ids != -1).view(*values.shape[:-1], 1)
+    torch.where(active, values, out, out=out)
+    return out
+
+
 @register_jit_op("sglang.jit_kernel.activation", "silu_and_mul")
 def silu_and_mul(
     input: torch.Tensor,
@@ -457,21 +483,14 @@ def silu_and_mul(
     expert_ids: Optional[torch.Tensor] = None,
     expert_step: int = 1,
 ) -> torch.Tensor:
-    """Kunlun SwiGLU replacement for 0.5.14's JIT silu_and_mul.
+    """Use the fused Kunlun SwiGLU unless the MoE caller filters experts."""
+    if expert_ids is not None:
+        gate, up = input.float().chunk(2, dim=-1)
+        values = (torch.nn.functional.silu(gate) * up).to(input.dtype)
+        return _write_expert_activation(values, out, expert_ids, expert_step)
 
-    0.5.14 routes ``activation.SiluAndMul.forward_cuda`` through the nvcc-JIT
-    ``sglang.jit_kernel.activation.silu_and_mul`` (which fails on Kunlun: nvcc
-    11.7 rejects ``-std=c++20``). Replace it with ``kunlun_ops.swiglu``.
-
-    The 0.5.14 signature adds optional ``expert_ids`` / ``expert_step`` for
-    filtered MoE activation; the Kunlun SwiGLU op does not support per-expert
-    filtering, so assert it is unused on this path.
-    """
     import kunlun_ops
 
-    assert (
-        expert_ids is None
-    ), "Kunlun silu_and_mul does not support expert_ids filtering"
     if out is None:
         out = torch.empty(
             input.shape[:-1] + (input.shape[-1] // 2,),
