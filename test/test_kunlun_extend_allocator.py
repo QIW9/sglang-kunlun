@@ -120,3 +120,55 @@ def test_partial_page_and_exact_capacity_on_device(monkeypatch, fast):
     result = pool.alloc_extend(p.cuda(), p, s.cuda(), s, last, 7, num_new_pages=2)
     assert result.tolist() == [254, 255, 256, 257, 384, 385, 386]
     assert pool.available_size() == 0
+
+
+def test_no_new_pages_with_empty_free_list(allocator):
+    pool, op, count, _ = allocator
+    pool.free_pages = torch.empty(0, dtype=torch.int64)
+    count.return_value = 0
+    op.return_value = (torch.tensor([252, 253, 383]), torch.tensor(0))
+    p, seq = torch.tensor([124, 127]), torch.tensor([126, 128])
+    ans = pool.alloc_extend(p, p, seq, seq, torch.tensor([251, 382]), 3)
+    assert ans.tolist() == [252, 253, 383]
+    assert pool.free_pages.numel() == 0
+    assert op.call_args.args[1].tolist() == [0]
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("kunlun_ops") is None or not torch.cuda.is_available(),
+    reason="requires the Kunlun runtime and a device",
+)
+@pytest.mark.parametrize("allocator_name", ["sglang", "kunlun"])
+def test_existing_pages_on_device(allocator_name):
+    from sglang.srt.plugins import load_plugins
+
+    load_plugins()
+    from sglang.srt.mem_cache.allocator import PagedTokenToKVPoolAllocator
+
+    from sglang_kunlun.hooks.mem_cache.kunlun_allocator import (
+        KunlunPagedTokenToKVPoolAllocator,
+    )
+
+    cls = (
+        PagedTokenToKVPoolAllocator
+        if allocator_name == "sglang"
+        else KunlunPagedTokenToKVPoolAllocator
+    )
+    pool = cls(256, 128, torch.float16, "cuda", None, False)
+    pool.alloc(256)
+    p, seq = torch.tensor([124, 127]), torch.tensor([126, 128])
+    last = torch.tensor([251, 382], dtype=torch.int32, device="cuda")
+    result = pool.alloc_extend(p.cuda(), p, seq.cuda(), seq, last, 3)
+    assert result.tolist() == [252, 253, 383]
+    assert pool.available_size() == 0
+    assert (
+        pool.alloc_extend(
+            seq.cuda(),
+            seq,
+            seq.cuda(),
+            seq,
+            last + torch.tensor([2, 1], device="cuda"),
+            0,
+        ).numel()
+        == 0
+    )

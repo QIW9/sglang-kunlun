@@ -158,10 +158,17 @@ class KunlunPagedTokenToKVPoolAllocator(PagedTokenToKVPoolAllocator):
         if num_new_pages > len(self.free_pages):
             return None
 
+        # XDNN rejects an empty tensor even when all new slots fit in
+        # existing pages. Capacity was checked above, so this placeholder
+        # cannot be allocated or enter the free list.
+        pages = self.free_pages
+        if pages.numel() == 0:
+            pages = pages.new_zeros(1)
+
         alloc_fn = _select_alloc_extend_func()
         out_indices, origin_num_new_pages = alloc_fn(
             self.page_size,
-            self.free_pages,
+            pages,
             prefix_lens,
             seq_lens,
             last_loc,
