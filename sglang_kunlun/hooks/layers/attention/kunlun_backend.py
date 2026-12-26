@@ -1188,10 +1188,6 @@ class KunlunAttentionBackend(AttentionBackend):
             kv_head_num = value_cache.shape[1]
             head_num = layer.tp_q_head_num
             head_dim = layer.head_dim
-            k = k.contiguous()
-            v = v.view(-1, kv_head_num, v.shape[-1])
-            v = torch.nn.functional.pad(v, [0, head_dim - v.shape[-1]], value=0)
-            v = v.view(-1, kv_head_num, head_dim)
             o_ = torch.zeros(
                 [q.shape[0], layer.tp_q_head_num, layer.head_dim],
                 dtype=q.dtype,
@@ -1202,22 +1198,16 @@ class KunlunAttentionBackend(AttentionBackend):
             orig_cu_seqlens_q_cpu = metadata.extra_attn_metadata.cu_seqlens_q_cpu
             orig_kv_lod_cpu = metadata.extra_attn_metadata.kv_lod_cpu
 
-            # When Q total != KV total, there are prefix tokens in kvcache that
-            # the current raw k/v doesn't include. Use paged kvcache mode to read
-            # all KV (prefix + extend) from cache.
-            # IMPORTANT: Use ORIGINAL LODs for branch decision, NOT aligned ones.
-            # _align_lod_to_runtime_tokens uses k.shape[0] which is only the current
-            # chunk's tokens, not total KV. It would incorrectly override the real KV total.
-            # When Q total != KV total (cross-chunk), all layers should use
-            # paged kvcache to read full KV history from cache.
-            use_paged_cache = (
+            # Cross-layer sharing passes no raw K/V, even on the first
+            # chunk. Prefix hits also require the full cache, as indicated
+            # by the original (unaligned) sequence lengths.
+            use_paged_cache = k is None or (
                 orig_cu_seqlens_q_cpu is not None
                 and orig_kv_lod_cpu is not None
                 and orig_cu_seqlens_q_cpu[-1] != orig_kv_lod_cpu[-1]
             )
 
             if use_paged_cache:
-                # Paged kvcache mode for chunk 1+ (Q tokens < total KV tokens).
                 # For SWA layers: swa_page_table has dummy zero entries at the
                 # start (evicted blocks). The operator indexes into page_table
                 # based on kv_lod, so we adjust kv_lod to skip the evicted
@@ -1260,8 +1250,11 @@ class KunlunAttentionBackend(AttentionBackend):
                     sink=sinks.to(torch.float32) if sinks is not None else None,
                 )
             else:
-                # Raw k/v mode: first chunk, all tokens are in k/v.
-                # Q == KV, no prefix cache needed.
+                # Format raw tensors only when this layer supplied them.
+                k = k.contiguous()
+                v = v.view(-1, kv_head_num, v.shape[-1])
+                v = torch.nn.functional.pad(v, [0, head_dim - v.shape[-1]], value=0)
+                v = v.view(-1, kv_head_num, head_dim)
                 context_seq_lod_cpu = (
                     orig_cu_seqlens_q_cpu.to(dtype=torch.int32).contiguous()
                     if orig_cu_seqlens_q_cpu is not None
