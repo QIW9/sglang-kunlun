@@ -6,7 +6,7 @@
 
 ## 计数方法
 
-服务矩阵使用 [`3a16380`](https://github.com/QIW9/sglang-kunlun/commit/3a16380fddad5adcfcbbdf2619b9998dac73c3c3)（B1–B13）。两个 P800 OAM 设备运行 SGLang 0.5.14，推理用 PyTorch 2.9.0+cu128 和 torch_xmlir。默认比较贪心解码的完整 token ID 序列，包含结束符。普通生成、压力测试和算子测试采用不同样本，下面各行不相加。后续专项列出对应提交，未覆盖的配置不作推断。
+服务矩阵使用 [`6c4d0d5`](https://github.com/QIW9/sglang-kunlun/commit/6c4d0d5a0496938f56799a8d8b1d9f6cfed51d39)（B1–B20）。两个 P800 OAM 设备运行 SGLang 0.5.14，推理用 PyTorch 2.9.0+cu128 和 torch_xmlir。默认比较贪心解码的完整 token ID 序列，包含结束符。普通生成、压力测试和算子测试采用不同样本，下面各行不相加。后续专项列出对应提交，未覆盖的配置不作推断。
 
 | 项目 | 结果 | 对照方法 |
 | --- | --- | --- |

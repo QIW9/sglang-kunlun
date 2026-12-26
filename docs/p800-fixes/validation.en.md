@@ -6,7 +6,7 @@
 
 ## Counting and comparison
 
-The serving matrix ran on [`3a16380`](https://github.com/QIW9/sglang-kunlun/commit/3a16380fddad5adcfcbbdf2619b9998dac73c3c3) (B1–B13) with two P800 OAM devices, SGLang 0.5.14 and PyTorch 2.9.0+cu128 via torch_xmlir. Compare complete greedy token ID sequences including EOS. Ordinary generation, stress tests and operator tests use different samples. Do not add the rows. Follow-up checks identify their revisions and apply only to the stated configurations.
+The serving matrix ran on [`6c4d0d5`](https://github.com/QIW9/sglang-kunlun/commit/6c4d0d5a0496938f56799a8d8b1d9f6cfed51d39) (B1–B20) with two P800 OAM devices, SGLang 0.5.14 and PyTorch 2.9.0+cu128 via torch_xmlir. Compare complete greedy token ID sequences including EOS. Ordinary generation, stress tests and operator tests use different samples. Do not add the rows. Follow-up checks identify their revisions and apply only to the stated configurations.
 
 | Check | Result | Control |
 | --- | --- | --- |
