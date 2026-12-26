@@ -17,8 +17,8 @@
 # limitations under the License.
 """Kunlun implementations of sgl_kernel top-k operations.
 
-Only ``fast_topk`` is implemented here — it is a pure-Python fallback
-identical to the mimo-branch reference (no XPU-specific kernel needed).
+The MoE routing helpers write directly to the output buffers allocated by
+SGLang. The speculative ``fast_topk`` fallback uses PyTorch.
 
 ``fast_topk_v2``, ``fast_topk_transform_fused``, and
 ``fast_topk_transform_ragged_fused`` rely on CUDA kernels
@@ -36,6 +36,80 @@ def fast_topk(values, topk, dim):
         return torch.max(values, dim=dim, keepdim=True)
     else:
         return torch.topk(values, topk, dim=dim)
+
+
+def _write_topk(weights, ids, scores, renormalize, bias):
+    # A correction bias changes expert selection only.
+    ranked = scores if bias is None else scores + bias.float()
+    indices = ranked.topk(weights.shape[1], dim=-1).indices
+    values = scores.gather(1, indices)
+    if renormalize:
+        values /= values.sum(-1, keepdim=True).clamp_min_(1e-20)
+    weights.copy_(values)
+    ids.copy_(indices)
+
+
+def topk_softmax(
+    topk_weights: torch.Tensor,
+    topk_ids: torch.Tensor,
+    gating_output: torch.Tensor,
+    renormalize: bool = False,
+    moe_softcapping: float = 0.0,
+    correction_bias: torch.Tensor | None = None,
+) -> None:
+    """Write softmax route weights and expert IDs to SGLang's output buffers."""
+    if not gating_output.numel():
+        return
+    tokens, experts = gating_output.shape
+    if (
+        gating_output.is_cuda
+        and correction_bias is None
+        and not moe_softcapping
+        and experts <= 480
+        and 0 < topk_weights.shape[1] <= min(8, experts)
+        and topk_weights.shape == topk_ids.shape
+        and topk_weights.shape[0] == tokens
+        and topk_weights.dtype == torch.float32
+        and topk_ids.dtype == torch.int32
+        and topk_weights.is_contiguous()
+        and topk_ids.is_contiguous()
+    ):
+        import kunlun_ops
+
+        # With block statistics the P800 kernels accept at most 480 experts.
+        op = (
+            kunlun_ops.moe_softmax_topk_norm
+            if renormalize
+            else kunlun_ops.moe_softmax_topk
+        )
+        stats = torch.empty(12, experts, dtype=torch.int32, device=gating_output.device)
+        op(gating_output.contiguous(), topk_weights, topk_ids, stats)
+        return
+    logits = gating_output.float()
+    if moe_softcapping > 0:
+        logits = (logits / moe_softcapping).tanh() * moe_softcapping
+    _write_topk(
+        topk_weights, topk_ids, logits.softmax(-1), renormalize, correction_bias
+    )
+
+
+def topk_sigmoid(
+    topk_weights: torch.Tensor,
+    topk_ids: torch.Tensor,
+    gating_output: torch.Tensor,
+    renormalize: bool = False,
+    correction_bias: torch.Tensor | None = None,
+) -> None:
+    """Write sigmoid route weights, using any bias only for selection."""
+    if not gating_output.numel():
+        return
+    _write_topk(
+        topk_weights,
+        topk_ids,
+        gating_output.float().sigmoid(),
+        renormalize,
+        correction_bias,
+    )
 
 
 def moe_fused_gate(
