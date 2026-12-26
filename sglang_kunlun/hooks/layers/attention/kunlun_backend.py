@@ -784,16 +784,9 @@ class KunlunAttentionBackend(AttentionBackend):
                 or forward_batch.forward_mode.is_draft_extend_v2()
             ):
                 extend_seq_lens = forward_batch.extend_seq_lens
-                extend_seq_lens_cpu = torch.tensor(
-                    forward_batch.extend_seq_lens_cpu,
-                    dtype=torch.int32,
-                )
                 metadata.max_seq_len_q = max(forward_batch.extend_seq_lens_cpu)
                 metadata.cu_seqlens_q = torch.nn.functional.pad(
                     torch.cumsum(extend_seq_lens, dim=0, dtype=torch.int32), (1, 0)
-                )
-                metadata.extra_attn_metadata.cu_seqlens_q_cpu = torch.nn.functional.pad(
-                    torch.cumsum(extend_seq_lens_cpu, dim=0, dtype=torch.int32), (1, 0)
                 )
             else:
                 metadata.max_seq_len_q = metadata.max_seq_len_k
@@ -803,32 +796,26 @@ class KunlunAttentionBackend(AttentionBackend):
             # the full KV lengths to distinguish cached prefixes from raw KV.
             # Draft extend V2 builds separate speculative metadata below.
             if not forward_batch.forward_mode.is_draft_extend_v2():
-                self.cum_q_lod_cpu = torch.zeros(
-                    (batch_size + 1,), dtype=torch.int32, device="cpu"
+                # The scheduler already supplies host lengths. Build each
+                # read-only offset vector once per batch without waiting for
+                # the device cumsum or sharing buffers across forwards.
+                extra = metadata.extra_attn_metadata
+                extra.cu_seqlens_k_cpu = torch.nn.functional.pad(
+                    torch.cumsum(forward_batch.seq_lens_cpu, dim=0, dtype=torch.int32),
+                    (1, 0),
                 )
-                self.cum_q_lod_cpu[1:] = torch.cumsum(
-                    torch.tensor(forward_batch.extend_seq_lens_cpu), dim=0
-                )
-                self.cum_kv_lod_cpu = torch.zeros(
-                    (batch_size + 1,), dtype=torch.int32, device="cpu"
-                )
-                self.cum_kv_lod_cpu[1:] = torch.cumsum(
-                    torch.tensor(forward_batch.seq_lens_cpu), dim=0
-                )
-                metadata.extra_attn_metadata.cu_seqlens_q_cpu = self.cum_q_lod_cpu
-                metadata.extra_attn_metadata.cu_seqlens_k_cpu = self.cum_kv_lod_cpu
-
-                if metadata.cu_seqlens_k is not None:
-                    metadata.extra_attn_metadata.kv_lod_cpu = (
-                        metadata.cu_seqlens_k.cpu()
-                    )
-                    metadata.extra_attn_metadata.kv_lod_xpu = metadata.cu_seqlens_k
+                extra.kv_lod_cpu = extra.cu_seqlens_k_cpu
+                extra.kv_lod_xpu = metadata.cu_seqlens_k
+                if metadata.cu_seqlens_q is metadata.cu_seqlens_k:
+                    extra.cu_seqlens_q_cpu = extra.cu_seqlens_k_cpu
                 else:
-                    metadata.extra_attn_metadata.kv_lod_cpu = (
-                        self.cum_kv_lod_cpu.clone()
+                    query_lens = torch.as_tensor(
+                        forward_batch.extend_seq_lens_cpu,
+                        device="cpu",
+                        dtype=torch.int32,
                     )
-                    metadata.extra_attn_metadata.kv_lod_xpu = self.cum_kv_lod_cpu.to(
-                        device
+                    extra.cu_seqlens_q_cpu = torch.nn.functional.pad(
+                        torch.cumsum(query_lens, dim=0, dtype=torch.int32), (1, 0)
                     )
 
                 if forward_batch.forward_mode == ForwardMode.EXTEND:
