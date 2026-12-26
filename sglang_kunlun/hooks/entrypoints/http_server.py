@@ -54,7 +54,6 @@ import uuid
 
 from fastapi import Request
 from fastapi.responses import Response
-
 from sglang.srt.plugins.hook_registry import HookType, plugin_hook
 
 logger = logging.getLogger(__name__)
@@ -364,7 +363,9 @@ def start_long_context_warmup(server_args) -> None:
         while time.time() < deadline:
             try:
                 res = requests.get(
-                    url + "/health_generate", timeout=60, verify=server_args.ssl_verify()
+                    url + "/health_generate",
+                    timeout=60,
+                    verify=server_args.ssl_verify(),
                 )
                 if res.status_code == 200:
                     break
@@ -406,5 +407,18 @@ def launch_server_kunlun(original_fn, *args, **kwargs):
             start_long_context_warmup(server_args)
         except Exception:  # noqa: BLE001 - never block server launch
             logger.exception("sglang-kunlun: failed to start long-context warmup")
-    return original_fn(*args, **kwargs)
+    if getattr(server_args, "tokenizer_worker_num", 1) <= 1:
+        return original_fn(*args, **kwargs)
 
+    # Only the importing HTTP workers need the routes. Forcing SGLANG_PLATFORM
+    # here would also initialize the runtime in unrelated spawned processes.
+    key = "SGLANG_KUNLUN_HTTP_WORKER"
+    previous = os.environ.get(key)
+    os.environ[key] = "1"
+    try:
+        return original_fn(*args, **kwargs)
+    finally:
+        if previous is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = previous
