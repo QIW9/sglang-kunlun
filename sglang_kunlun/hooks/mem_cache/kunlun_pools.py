@@ -135,6 +135,31 @@ class KunlunMHATokenToKVPool(MHATokenToKVPool):
         slots = torch.as_tensor(slots, device=self.device, dtype=torch.long).reshape(-1)
         return slots // self.page_size, slice(None), slots % self.page_size
 
+    def _init_kv_copy_and_warmup(self):
+        # The upstream Triton kernel assumes contiguous token rows.
+        # Paged Kunlun copies below need no kernel configuration.
+        self._kv_copy_config = None
+
+    def move_kv_cache(self, tgt_loc: torch.Tensor, src_loc: torch.Tensor):
+        """Move token slots, including overlapping source and target pages."""
+        if self.layer_num == 0:
+            return
+        if tgt_loc.numel() != src_loc.numel():
+            raise ValueError("Source and target slot counts must match")
+        if tgt_loc.numel() == 0:
+            return
+
+        from sglang.srt.utils.async_probe import maybe_detect_oob
+
+        limit = self.size + self.page_size
+        maybe_detect_oob(tgt_loc, 0, limit, "move_kv_cache tgt_loc")
+        maybe_detect_oob(src_loc, 0, limit, "move_kv_cache src_loc")
+        target = self._slot_indices(tgt_loc)
+        source = self._slot_indices(src_loc)
+        for buf in self.k_buffer + self.v_buffer:
+            # Advanced indexing materializes all source rows before scatter.
+            buf[target] = buf[source]
+
     def get_cpu_copy(self, indices, mamba_indices=None):
         """Gather token rows in the allocator's layer-major, chunked format."""
         torch.cuda.synchronize()

@@ -165,3 +165,62 @@ def test_reshape_and_cache_with_allocator_offload(v_dim):
         assert torch.equal(k[dst // 128, :, dst % 128], rows)
         assert torch.equal(v[dst // 128, :, dst % 128, :v_dim], -rows[..., :v_dim])
         assert not k[0].any() and not v[0].any()
+
+
+def test_move_cache_uses_token_slots_and_handles_overlap(pool_class, monkeypatch):
+    monkeypatch.setitem(
+        sys.modules,
+        "sglang.srt.utils.async_probe",
+        SimpleNamespace(maybe_detect_oob=lambda *args: None),
+    )
+    pool = make_pool(pool_class, 4, 128)
+    pool._init_kv_copy_and_warmup()
+    slots = torch.tensor([4, 7, 8, 12], dtype=torch.int32)
+    for buf in pool.k_buffer + pool.v_buffer:
+        for i, slot in enumerate(slots):
+            buf[slot // 4, :, slot % 4].fill_(i + 1)
+    pool.move_kv_cache(slots.flip(0), slots)
+    for buf in pool.k_buffer + pool.v_buffer:
+        for i, slot in enumerate(slots):
+            assert torch.all(buf[slot // 4, :, slot % 4] == 4 - i)
+        assert not buf[0].any()
+    pool.move_kv_cache(slots[:0], slots[:0])
+    with pytest.raises(ValueError, match="slot counts"):
+        pool.move_kv_cache(slots, slots[:1])
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("kunlun_ops") is None or not torch.cuda.is_available(),
+    reason="requires the Kunlun runtime and a device",
+)
+@pytest.mark.parametrize("v_dim", [64, 128])
+def test_paged_copy_on_device(v_dim):
+    from sglang.srt.plugins import load_plugins
+
+    load_plugins()
+    from sglang_kunlun.hooks.mem_cache.kunlun_pools import KunlunMHATokenToKVPool
+
+    pool = KunlunMHATokenToKVPool(
+        512,
+        128,
+        torch.float16,
+        4,
+        128,
+        2,
+        "cuda",
+        False,
+        v_head_dim=v_dim,
+        enable_kv_cache_copy=True,
+        enable_alt_stream=False,
+    )
+    slots = torch.tensor([128, 255, 256, 510, 639], device="cuda")
+    src = slots[[0, 1, 2, 3, 3]]
+    dst = slots[[2, 3, 1, 0, 4]]
+    rows = torch.arange(5 * 4 * 128).reshape(5, 4, 128).remainder(997).half().cuda()
+    for i, buf in enumerate(pool.k_buffer + pool.v_buffer):
+        buf[slots // 128, :, slots % 128] = rows + i
+    pool.move_kv_cache(dst.int(), src)
+    for i, buf in enumerate(pool.k_buffer + pool.v_buffer):
+        assert torch.equal(buf[dst // 128, :, dst % 128], (rows + i)[[0, 1, 2, 3, 3]])
+        assert not buf[0].any()
+        assert not buf[1, :, 1:127].any()
