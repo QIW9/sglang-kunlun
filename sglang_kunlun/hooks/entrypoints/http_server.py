@@ -157,17 +157,23 @@ def install_routes(hs=None) -> None:
 
         task = asyncio.create_task(gen())
 
-        # Any response from the detokenizer/scheduler => server is healthy.
+        # Any response from the detokenizer/scheduler means the server is healthy.
         tic = time.time()
-        while time.time() < tic + hs.HEALTH_CHECK_TIMEOUT:
-            await asyncio.sleep(1)
-            if tm.last_receive_tstamp > tic:
-                task.cancel()
+        try:
+            while time.time() < tic + hs.HEALTH_CHECK_TIMEOUT:
+                await asyncio.sleep(1)
+                if tm.last_receive_tstamp > tic:
+                    tm.server_status = hs.ServerStatus.Up
+                    return Response(status_code=200)
+        finally:
+            # A cancelled HTTP request must not leave an orphaned generation
+            # task. Wait for cancellation before dropping its request state.
+            task.cancel()
+            try:
+                await asyncio.gather(task, return_exceptions=True)
+            finally:
                 tm.rid_to_state.pop(rid, None)
-                tm.server_status = hs.ServerStatus.Up
-                return Response(status_code=200)
 
-        task.cancel()
         tic_time = time.strftime("%H:%M:%S", time.localtime(tic))
         last_receive_time = time.strftime(
             "%H:%M:%S", time.localtime(tm.last_receive_tstamp)
@@ -179,7 +185,6 @@ def install_routes(hs=None) -> None:
             tic_time,
             last_receive_time,
         )
-        tm.rid_to_state.pop(rid, None)
         tm.server_status = hs.ServerStatus.UnHealthy
         return Response(status_code=503)
 
