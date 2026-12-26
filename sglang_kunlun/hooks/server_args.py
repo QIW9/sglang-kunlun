@@ -27,7 +27,8 @@ whichever check is still stock (loudly, with upstream's own assert message).
 
 - ``ServerArgs.add_cli_args`` — append ``float16`` / ``half`` to the
   ``--kv-cache-dtype`` argparse choices, otherwise the value is rejected during
-  CLI parsing before any of the other hooks get a chance to run. The target is a
+  CLI parsing before any of the other hooks get a chance to run. Also expose
+  registered attention backends on the standard launcher. The target is a
   ``staticmethod``; ``_apply_target`` unwraps ``__func__`` before wrapping and
   re-applies ``staticmethod`` afterwards, so the hook sees the plain
   ``(parser)`` signature.
@@ -45,6 +46,13 @@ from __future__ import annotations
 from sglang.srt.plugins.hook_registry import HookType, plugin_hook
 
 _FLOAT16_ALIASES = ("float16", "half")
+_ATTENTION_BACKENDS = ("kunlun", "kunlun_dsv4")
+_EXTRA_CLI_CHOICES = {
+    "kv_cache_dtype": _FLOAT16_ALIASES,
+    "attention_backend": _ATTENTION_BACKENDS,
+    "prefill_attention_backend": _ATTENTION_BACKENDS,
+    "decode_attention_backend": _ATTENTION_BACKENDS,
+}
 
 
 @plugin_hook(
@@ -52,14 +60,13 @@ _FLOAT16_ALIASES = ("float16", "half")
     type=HookType.AROUND,
 )
 def add_cli_args_kunlun(original_fn, parser):
-    """Widen the ``--kv-cache-dtype`` choices with ``float16`` / ``half``."""
+    """Extend choices on the constructed parser without mutating shared lists."""
     result = original_fn(parser)
     for action in getattr(parser, "_actions", []):
-        if getattr(action, "dest", None) == "kv_cache_dtype" and action.choices:
+        extra = _EXTRA_CLI_CHOICES.get(action.dest)
+        if extra and action.choices is not None:
             choices = list(action.choices)
-            for dtype in _FLOAT16_ALIASES:
-                if dtype not in choices:
-                    choices.append(dtype)
+            choices.extend(value for value in extra if value not in choices)
             action.choices = choices
     return result
 
