@@ -87,8 +87,22 @@ class KunlunMHATokenToKVPool(MHATokenToKVPool):
 
         loc, _ = unwrap_write_loc(loc_info)
 
-        if self.head_dim != self.v_head_dim:
-            cache_v = F.pad(cache_v, pad=(0, 64), mode="constant", value=0)
+        # The kernel reads one full physical head per K and V. The input may
+        # already be padded, even when the layer has a narrower value head.
+        if (
+            cache_k.ndim != 3
+            or cache_v.ndim != 3
+            or cache_k.shape[:2] != cache_v.shape[:2]
+            or cache_k.shape[-1] != self.head_dim
+            or not 0 < cache_v.shape[-1] <= self.head_dim
+        ):
+            raise ValueError(
+                f"Invalid K/V shapes {tuple(cache_k.shape)}, {tuple(cache_v.shape)} "
+                f"for cache head width {self.head_dim}"
+            )
+        padding = self.head_dim - cache_v.shape[-1]
+        if padding:
+            cache_v = F.pad(cache_v, (0, padding))
         if layer_id_override is not None:
             layer_id = layer_id_override
         else:
@@ -106,15 +120,16 @@ class KunlunMHATokenToKVPool(MHATokenToKVPool):
             cache_k = cache_k.view(self.store_dtype)
             cache_v = cache_v.view(self.store_dtype)
 
-        if cache_k.dim() == 3 and cache_k.shape[0] == loc.numel():
+        if cache_k.shape[:2] == (loc.numel(), self.head_num):
             k_bhd = cache_k.contiguous()
             v_bhd = cache_v.contiguous()
-        elif cache_k.dim() == 3 and cache_k.shape[1] == loc.numel():
+        elif cache_k.shape[:2] == (self.head_num, loc.numel()):
             k_bhd = cache_k.permute(1, 0, 2).contiguous()
             v_bhd = cache_v.permute(1, 0, 2).contiguous()
         else:
-            raise RuntimeError(
-                f"Unexpected K/V shape {tuple(cache_k.shape)} vs loc {tuple(loc.shape)}"
+            raise ValueError(
+                f"Unexpected K/V shape {tuple(cache_k.shape)} for "
+                f"{loc.numel()} slots and {self.head_num} heads"
             )
 
         k4 = self.k_buffer[layer_id - self.start_layer]
