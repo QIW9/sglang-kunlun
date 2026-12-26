@@ -799,8 +799,10 @@ class KunlunAttentionBackend(AttentionBackend):
                 metadata.max_seq_len_q = metadata.max_seq_len_k
                 metadata.cu_seqlens_q = metadata.cu_seqlens_k
 
-            # Setup local attention if enabled
-            if forward_batch.forward_mode == ForwardMode.EXTEND:
+            # Mixed and split batches also use prefill_attention. They need
+            # the full KV lengths to distinguish cached prefixes from raw KV.
+            # Draft extend V2 builds separate speculative metadata below.
+            if not forward_batch.forward_mode.is_draft_extend_v2():
                 self.cum_q_lod_cpu = torch.zeros(
                     (batch_size + 1,), dtype=torch.int32, device="cpu"
                 )
@@ -829,8 +831,11 @@ class KunlunAttentionBackend(AttentionBackend):
                         device
                     )
 
-                self._maybe_init_local_attn_metadata(forward_batch, metadata, device)
-            if forward_batch.forward_mode.is_draft_extend_v2():
+                if forward_batch.forward_mode == ForwardMode.EXTEND:
+                    self._maybe_init_local_attn_metadata(
+                        forward_batch, metadata, device
+                    )
+            else:
                 self._init_forward_metadata_klx(
                     forward_batch=forward_batch,
                     req_pool_indices=forward_batch.req_pool_indices,
