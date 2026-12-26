@@ -93,14 +93,22 @@ class KunlunMHATokenToKVPool(MHATokenToKVPool):
             layer_id = layer_id_override
         else:
             layer_id = layer.layer_id
-        if cache_k.dtype != self.dtype:
-            if k_scale is not None:
-                cache_k.div_(k_scale)
-            if v_scale is not None:
-                cache_v.div_(v_scale)
-            if not self.enable_int8_kv_cache:
+        if cache_k.dtype != self.dtype or cache_v.dtype != self.dtype:
+            # FP16/BF16 cache writes need a plain conversion. Quantization
+            # scales apply only to the separate quantized storage path.
+            if self.dtype in (torch.float16, torch.bfloat16):
                 cache_k = cache_k.to(self.dtype)
                 cache_v = cache_v.to(self.dtype)
+            elif getattr(self, "enable_int8_kv_cache", False):
+                if k_scale is not None:
+                    cache_k = cache_k / k_scale
+                if v_scale is not None:
+                    cache_v = cache_v / v_scale
+            else:
+                raise ValueError(
+                    f"Unsupported Kunlun MHA cache conversion from "
+                    f"{cache_k.dtype}/{cache_v.dtype} to {self.dtype}"
+                )
 
         if self.store_dtype != self.dtype:
             cache_k = cache_k.view(self.store_dtype)

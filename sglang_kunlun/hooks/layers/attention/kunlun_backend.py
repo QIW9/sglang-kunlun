@@ -948,6 +948,7 @@ class KunlunAttentionBackend(AttentionBackend):
         sinks: Optional[torch.Tensor] = None,
     ):
         """forward_extend"""
+        input_dtype = q.dtype
         if k is not None:
             assert v is not None
             if save_kv_cache:
@@ -1285,6 +1286,13 @@ class KunlunAttentionBackend(AttentionBackend):
                     else None
                 )
                 _q_view = q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim)
+                # Raw K/V bypass the converted pool. The kernel requires
+                # all three inputs to have the same floating-point dtype.
+                if q.dtype in (torch.float16, torch.bfloat16):
+                    if k.dtype != q.dtype:
+                        k = k.to(q.dtype)
+                    if v.dtype != q.dtype:
+                        v = v.to(q.dtype)
                 kunlun_ops.prefill_attention(
                     q=_q_view,
                     k=k,
@@ -1305,6 +1313,8 @@ class KunlunAttentionBackend(AttentionBackend):
             result = o_.view(-1, head_num, head_dim)[..., : layer.v_head_dim].reshape(
                 -1, head_num * layer.v_head_dim
             )
+            if q.dtype != input_dtype and q.dtype in (torch.float16, torch.bfloat16):
+                return result.to(input_dtype)
             return result
 
             # return (out, softmax_lse) if use_cascade_attn else out
@@ -1497,6 +1507,7 @@ class KunlunAttentionBackend(AttentionBackend):
         sinks: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """forward_decode"""
+        input_dtype = q.dtype
         assert self.fa_impl_ver in [3], "Only FA3 support decoding"
         if k is not None:
             assert v is not None
@@ -1691,6 +1702,11 @@ class KunlunAttentionBackend(AttentionBackend):
                     .reshape(-1, head_num * layer.v_head_dim)
                     .contiguous()
                 )
+                if q.dtype != input_dtype and q.dtype in (
+                    torch.float16,
+                    torch.bfloat16,
+                ):
+                    return result.to(input_dtype)
                 return result
                 if use_cascade_attn:
                     o, softmax_lse, *rest = result
