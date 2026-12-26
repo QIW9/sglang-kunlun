@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.parametrize("prefix", [0, 128])
-@pytest.mark.parametrize("kind", ["decoder", "encoder", "cross"])
+@pytest.mark.parametrize("kind", ["decoder", "shared", "encoder", "cross"])
 def test_prefill_mask(prefix, kind):
     from sglang.srt.plugins import load_plugins
 
@@ -86,6 +86,9 @@ def test_prefill_mask(prefix, kind):
         ),
     )
     batch = SimpleNamespace(batch_size=1, forward_mode=ForwardMode.EXTEND)
+    if kind == "shared":
+        # A previous layer has populated the cache, including this chunk.
+        k = v = None
     out = KunlunAttentionBackend.forward_extend(
         backend,
         q,
@@ -96,6 +99,6 @@ def test_prefill_mask(prefix, kind):
         save_kv_cache=False,
     )
     expected = torch.ones((n, heads * dim), dtype=q.dtype)
-    if kind == "decoder":
+    if kind in ("decoder", "shared"):
         expected[:-1].zero_()
     torch.testing.assert_close(out.cpu(), expected, rtol=2e-3, atol=2e-3)
