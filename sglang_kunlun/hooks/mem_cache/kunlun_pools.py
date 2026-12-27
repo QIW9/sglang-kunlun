@@ -189,7 +189,7 @@ class KunlunMLATokenToKVPool(MLATokenToKVPool):
             cache_k_rope = cache_k_rope.view(self.store_dtype)
 
         set_mla_kv_buffer_triton(
-            self.kv_buffer[layer_id],
+            self.kv_buffer[layer_id - self.start_layer],
             loc,
             cache_k_nope.contiguous().view(
                 cache_k_nope.shape[0], cache_k_nope.shape[-1]

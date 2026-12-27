@@ -91,3 +91,66 @@ def test_platform_mla_pool():
     for layer in (1, 2):
         assert pool.get_key_buffer(layer).shape == (384, 1, 576)
         assert pool.get_value_buffer(layer).shape == (384, 1, 512)
+
+
+@pytest.mark.parametrize("start, local", [(0, 1), (1, 0), (1, 1)])
+def test_mla_local_write_target(mla_pool, start, local):
+    pool = mla_pool(256, kv_lora_rank=512)
+    pool.start_layer = start
+    pool.kv_buffer = [object(), object()]
+    pool.store_dtype = pool.dtype = torch.bfloat16
+    writes = []
+
+    def record_write(buffer, loc, nope, rope):
+        writes.append(buffer)
+
+    ops = SimpleNamespace(set_mla_kv_buffer_triton=record_write)
+    with patch.dict(sys.modules, {"kunlun_ops": ops}):
+        pool.set_mla_kv_buffer(
+            SimpleNamespace(layer_id=start + local),
+            torch.tensor([128]),
+            torch.ones((1, 1, 512), dtype=pool.dtype),
+            torch.ones((1, 1, 64), dtype=pool.dtype),
+        )
+    assert writes == [pool.kv_buffer[local]]
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("kunlun_ops") is None or not torch.cuda.is_available(),
+    reason="needs a Kunlun device and kunlun_ops",
+)
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+@pytest.mark.parametrize("layer_id", [1, 2])
+def test_mla_sharded_layer_writes(dtype, layer_id):
+    from sglang.srt.plugins import load_plugins
+
+    load_plugins()
+    from sglang.srt.platforms import current_platform
+
+    pool = current_platform.get_mla_kv_pool_cls()(
+        256,
+        page_size=128,
+        dtype=dtype,
+        kv_lora_rank=512,
+        qk_rope_head_dim=64,
+        layer_num=2,
+        device="cuda",
+        enable_memory_saver=False,
+        start_layer=1,
+        end_layer=3,
+    )
+    slots = torch.tensor([255, 256, 129], dtype=torch.int64)
+    data = torch.arange(3 * 576).reshape(3, 1, 576).remainder(97).to(dtype)
+    reference = torch.zeros((384, 1, 576), dtype=dtype)
+    reference[slots] = data
+    pool.set_mla_kv_buffer(
+        SimpleNamespace(layer_id=layer_id),
+        slots.cuda(),
+        data[..., :512].cuda(),
+        data[..., 512:].cuda(),
+    )
+    for i in (1, 2):
+        expected = reference if i == layer_id else torch.zeros_like(reference)
+        torch.testing.assert_close(
+            pool.get_key_buffer(i).cpu(), expected, rtol=0, atol=0
+        )
