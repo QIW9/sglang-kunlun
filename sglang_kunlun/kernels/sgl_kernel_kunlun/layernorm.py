@@ -71,3 +71,39 @@ def fused_add_rmsnorm(
         None,
     )
     x.copy_(out)
+
+
+def gemma_rmsnorm(
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    eps: float = 1e-6,
+) -> torch.Tensor:
+    """The Gemma kernel adds one to the learned scale internally."""
+    import kunlun_ops
+
+    out = torch.empty_like(x)
+    if x.numel():
+        kunlun_ops.gemma_rmsnorm(x, weight, out, eps)
+    return out
+
+
+def gemma_fused_add_rmsnorm(
+    x: torch.Tensor,
+    residual: torch.Tensor,
+    weight: torch.Tensor,
+    eps: float = 1e-6,
+) -> None:
+    """Write the pre-norm sum to residual and the Gemma norm to x."""
+    import kunlun_ops
+
+    if not x.numel():
+        return
+    if x.dtype == torch.bfloat16:
+        # The fused P800 op rounds the BF16 residual differently from torch.add.
+        # Keep the sum used by later layers consistent with the native path.
+        residual.add_(x)
+        kunlun_ops.gemma_rmsnorm(residual, weight, x, eps)
+    else:
+        kunlun_ops.gemma_add_rmsnorm(
+            x, residual, weight, x, eps, residual_output=residual
+        )

@@ -226,10 +226,18 @@ def install() -> None:
     from sglang_kunlun.kernels.sgl_kernel_kunlun.layernorm import (
         fused_add_rmsnorm as _fused_add_rmsnorm,
     )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.layernorm import (
+        gemma_fused_add_rmsnorm as _gemma_fused_add_rmsnorm,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.layernorm import (
+        gemma_rmsnorm as _gemma_rmsnorm,
+    )
     from sglang_kunlun.kernels.sgl_kernel_kunlun.layernorm import rmsnorm as _rmsnorm
 
     for module in (root, sys.modules["sgl_kernel.elementwise"]):
         module.fused_add_rmsnorm = _fused_add_rmsnorm  # type: ignore[attr-defined]
+        module.gemma_fused_add_rmsnorm = _gemma_fused_add_rmsnorm
+        module.gemma_rmsnorm = _gemma_rmsnorm
         module.rmsnorm = _rmsnorm  # type: ignore[attr-defined]
         module.gelu_and_mul = _gelu_and_mul
         module.gelu_tanh_and_mul = _gelu_tanh_and_mul
