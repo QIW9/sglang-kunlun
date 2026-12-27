@@ -228,6 +228,13 @@ def install() -> None:
         module.verify_tree_greedy = _verify_tree_greedy  # type: ignore[attr-defined]
 
     from sglang_kunlun.kernels.sgl_kernel_kunlun.elementwise import (
+        gelu_and_mul as _gelu_and_mul,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.elementwise import (
+        gelu_tanh_and_mul as _gelu_tanh_and_mul,
+    )
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.elementwise import relu2 as _relu2
+    from sglang_kunlun.kernels.sgl_kernel_kunlun.elementwise import (
         silu_and_mul as _silu_and_mul,
     )
     from sglang_kunlun.kernels.sgl_kernel_kunlun.layernorm import (
@@ -238,6 +245,9 @@ def install() -> None:
     for module in (root, sys.modules["sgl_kernel.elementwise"]):
         module.fused_add_rmsnorm = _fused_add_rmsnorm  # type: ignore[attr-defined]
         module.rmsnorm = _rmsnorm  # type: ignore[attr-defined]
+        module.gelu_and_mul = _gelu_and_mul
+        module.gelu_tanh_and_mul = _gelu_tanh_and_mul
+        module.relu2 = _relu2
         module.silu_and_mul = _silu_and_mul  # type: ignore[attr-defined]
 
     # KUNLUN-MTP: sgl_kernel.utils.is_arch_support_pdl
