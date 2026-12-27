@@ -13,9 +13,13 @@ Related to defect 2 of upstream [issue #36](https://github.com/baidu-baige/sglan
 
 ### Problem and impact
 
-After Qwen3-0.6B loads, both ranks fail the first forward pass with `Tensor key_cache has wrong dim! Expected 4`. Equal-width K/V buffers have three dimensions while writes and paged reads require four. Flattening an existing unequal-width cache also mixes heads with page offsets, and allocator offload fails with a TypeError on `mamba_indices`.
+On the original `main` revision, we tested two Kunlun P800 devices with TP2 and FP16. Both Qwen3-0.6B and Qwen3-4B load their weights successfully but fail on the first KV cache write before the server becomes ready. For Qwen3-4B, the failure occurs during decode graph capture in `forward_decode` → `set_kv_buffer` → `reshape_and_cache`.
 
-The allocator passes a keyword to the MHA offload method. A layout fix must also preserve this interface and the mapping for noncontiguous slots.
+```text
+RuntimeError: Tensor key_cache has wrong dim! Expected 4
+```
+
+The pool allocates 3D buffers for equal-width K/V, while the write kernel and paged reads require 4D buffers. Flattening the existing 4D buffers for unequal-width K/V mixes heads with page offsets and can access the wrong slots during CPU offload and restore. The original methods also raise a `TypeError` when the allocator passes the optional `mamba_indices` keyword.
 
 ### Implementation
 
@@ -45,8 +49,39 @@ The full branch suite was run independently on each Kunlun P800 device with one 
 In a separate PyTorch 2.9.0 CPU environment, the baseline CI dependency set reported 5 passed and 6 skipped. After adding the available software-only dependencies, the result was 7 passed and 4 skipped. The remaining skipped cases require the Kunlun runtime and device operators, so a CPU-only environment cannot replace the hardware run. The P800 runs are the complete acceptance test for this change.
 
 - `pytest -q test/test_kunlun_paged_kv.py` passed four CPU layout cases and two real operator cases on each P800. Coverage includes two layers, noncontiguous slots across pages, CPU offload, reverse-order restore and the reserved page.
-- With TP2, the explicit launcher, the default backend with graphs and page sizes 1 and 256 all reached readiness. Each run matched the CPU reference on all 44 complete output ID sequences.
-- The card 0 and card 1 full-suite logs both record `11 passed`. No device test was hidden by a skip marker.
+- Qwen3-0.6B reached readiness in four TP2 configurations. We tested the explicit Kunlun backend with graphs disabled, the default backend with graphs enabled, page size 1 and page size 256. Each matched the CPU reference on all 44 complete output token ID sequences, **176/176** in total.
+
+**Qwen3-4B on two P800 devices**
+
+Qwen3-4B has 36 layers, 32 attention heads, 8 KV heads and a head dimension of 128. TP2 places 4 KV heads on each device. With a capacity of 32,768 tokens and 128 tokens per page, each layer’s K and V buffers change from `[32896, 4, 128]` to `[257, 4, 128, 128]`. The new shape includes reserved block 0 and preserves the element count.
+
+Once the server was ready, we ran the same 22 inputs sequentially and again with up to 8 concurrent requests. Inputs ranged from 4 to 1,536 tokens, with `temperature=0` and `max_new_tokens=16`. Each match requires the complete output token ID sequence, including EOS, to equal the CPU reference.
+
+| Revision | Prefill chunk (tokens) | Server status | Sequential matches | Concurrent matches | Total |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `main` [`6b45561`](https://github.com/QIW9/sglang-kunlun/commit/6b45561853e4d140640b159d0393c95716668d1e) | 8192 | First KV write failed | Not run | Not run | — |
+| B2 only [`48eea54`](https://github.com/QIW9/sglang-kunlun/commit/48eea544d7a12d82e0cea78066994c4c489b9974) | 8192 | Ready | 22/22 | 22/22 | **44/44** |
+| B2 only [`48eea54`](https://github.com/QIW9/sglang-kunlun/commit/48eea544d7a12d82e0cea78066994c4c489b9974) | 256 | Ready | 22/22 | 19/22 | **41/44** |
+| B2 + B3 [`fa50a16`](https://github.com/QIW9/sglang-kunlun/commit/fa50a161c5669df74a1fef3103593e601cb6eec9) | 256 | Ready | 22/22 | 22/22 | **44/44** |
+
+With B2, warmup completed at both chunk sizes. With 256-token chunks, the concurrent requests with 511, 512 and 513 input tokens all returned HTTP 200 but produced only EOS (`[151645]`). The reference was “Paris” followed by EOS (`[59604, 151645]`). The last row adds only the separate [B3 prefill causality fix](https://github.com/QIW9/sglang-kunlun/blob/docs/p800-bugfixes/docs/p800-fixes/B3/pr.en.md) as a control. B3 is outside the scope of this PR.
+
+**Reproducing the Qwen3-4B runs**
+
+Set `MODEL` to a local Qwen3-4B checkpoint and run the plugin launcher from the checkout for each revision. The default chunk size is 8192. Set `CHUNK=256` and restart to test smaller chunks. Decode graphs stay enabled with the Radix cache and overlap scheduling disabled.
+
+```bash
+source setup_env.sh
+export XPU_VISIBLE_DEVICES=0,1 CUDA_VISIBLE_DEVICES=0,1
+unset SGLANG_PLATFORM SGLANG_USE_XPU
+python -m sglang_kunlun.launch \
+  --model-path "$MODEL" --host 127.0.0.1 --port 31129 \
+  --tp-size 2 --dtype float16 --attention-backend kunlun \
+  --context-length 4096 --max-total-tokens 32768 --max-running-requests 16 \
+  --mem-fraction-static 0.35 --random-seed 42 --cuda-graph-max-bs-decode 16 \
+  --disable-overlap-schedule --disable-radix-cache \
+  --chunked-prefill-size "${CHUNK:-8192}"
+```
 
 ### Compatibility and limits
 
