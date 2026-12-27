@@ -34,7 +34,9 @@ def _check_shape(input: torch.Tensor, output: torch.Tensor) -> None:
     ), f"{input.shape[-1]} != {2 * output.shape[-1]}"
 
 
-def silu_and_mul(input: torch.Tensor, out: Optional[torch.Tensor] = None) -> torch.Tensor:
+def silu_and_mul(
+    input: torch.Tensor, out: Optional[torch.Tensor] = None
+) -> torch.Tensor:
     """Apply SiLU to the first half of input and multiply with the second half."""
     if input.shape[-1] * input.dtype.itemsize % 16 != 0:
         raise ValueError("The pointers must be multiple of 16 bytes.")
@@ -54,3 +56,30 @@ def silu_and_mul(input: torch.Tensor, out: Optional[torch.Tensor] = None) -> tor
         y=out,
     )
     return out
+
+
+# Import the registry only at call time. During stub installation it would
+# import SGLang layers before the MoE custom op schemas have been defined.
+def gelu_and_mul(
+    input: torch.Tensor, out: Optional[torch.Tensor] = None
+) -> torch.Tensor:
+    """Apply exact GELU gating through the Kunlun JIT replacement."""
+    from sglang_kunlun.kernels.kernel_ops import gelu_and_mul as impl
+
+    return impl(input, out)
+
+
+def gelu_tanh_and_mul(
+    input: torch.Tensor, out: Optional[torch.Tensor] = None
+) -> torch.Tensor:
+    """Apply tanh-approximated GELU gating."""
+    from sglang_kunlun.kernels.kernel_ops import gelu_tanh_and_mul as impl
+
+    return impl(input, out)
+
+
+def relu2(input: torch.Tensor, out: Optional[torch.Tensor] = None) -> torch.Tensor:
+    """Apply squared ReLU without changing the last dimension."""
+    from sglang_kunlun.kernels.kernel_ops import relu2 as impl
+
+    return impl(input, out)
