@@ -169,6 +169,13 @@ class KunlunMHATokenToKVPool(MHATokenToKVPool):
 class KunlunMLATokenToKVPool(MLATokenToKVPool):
     """Kunlun MLA KV pool with custom KV buffer set/get operations."""
 
+    def __init__(self, *args, index_head_dim: Optional[int] = None, **kwargs):
+        # SGLang 0.5.14 passes an empty DSA index dimension to the OOT MLA
+        # factory. The plain MLA base class has no index buffer or keyword.
+        if index_head_dim is not None:
+            raise TypeError("index_head_dim requires the DSA pool")
+        super().__init__(*args, **kwargs)
+
     def set_mla_kv_buffer(self, layer, loc, cache_k_nope, cache_k_rope):
         """Set MLA KV buffer using the kunlun_ops triton kernel."""
         from kunlun_ops import set_mla_kv_buffer_triton
