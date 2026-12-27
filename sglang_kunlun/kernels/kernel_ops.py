@@ -60,16 +60,19 @@ class KernelLauncher:
 
         self.name = name
         self.impl = impl
+        # Signature is fixed at installation. The grid belongs to each launch.
+        self._accepts_grid = "grid" in inspect.signature(impl).parameters
 
     def __getitem__(self, grid):
         """Return a callable compatible with Triton ``kernel[grid]`` syntax."""
 
+        if not self._accepts_grid:
+            return self.impl
+
         def run(*args, **kwargs):
             """Invoke the Kunlun replacement implementation."""
 
-            signature = inspect.signature(self.impl)
-            if "grid" in signature.parameters:
-                kwargs.setdefault("grid", grid)
+            kwargs.setdefault("grid", grid)
             return self.impl(*args, **kwargs)
 
         return run
