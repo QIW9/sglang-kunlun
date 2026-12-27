@@ -17,6 +17,10 @@
 # limitations under the License.
 """General plugin hooks for Kunlun-specific SGLang behavior."""
 
+import os
+
 from . import deepseek_v4  # noqa: F401
 from . import deepseek_v4_nextn  # noqa: F401
 
+if os.getenv("SGLANG_KUNLUN_QWEN3_FUSED_ROPE") == "1":
+    from . import qwen3  # noqa: F401
