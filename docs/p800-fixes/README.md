@@ -4,9 +4,9 @@
 
 [B1–B25 修复 · Fixes](https://github.com/QIW9/sglang-kunlun/tree/integration/p800-bugfixes) · [核心修复 · Core](https://github.com/QIW9/sglang-kunlun/tree/integration/p800-core) · [含可选优化 · With optimizations](https://github.com/QIW9/sglang-kunlun/tree/integration/p800-optimizations) · [修复对比 · Fixes diff](https://github.com/QIW9/sglang-kunlun/compare/6b45561853e4d140640b159d0393c95716668d1e...ee20933f47a95f500ab43bd4e9f3ff01c2015f4d)
 
-共 27 项修复、6 项优化和 132 份中英文描述。点击表内编号对应的链接可查看 Issue、PR、分支差异和提交。每个分支可以按表中基线独立评审。
+共 28 项修复、6 项优化和 136 份中英文描述。点击表内编号对应的链接可查看 Issue、PR、分支差异和提交。每个分支可以按表中基线独立评审。
 
-This index contains 27 fixes, 6 optional enhancements and 132 Chinese and English drafts. Use the listed base to review each topic independently.
+This index contains 28 fixes, 6 optional enhancements and 136 Chinese and English drafts. Use the listed base to review each topic independently.
 
 复测基线为 [`6b45561`](https://github.com/QIW9/sglang-kunlun/commit/6b45561853e4d140640b159d0393c95716668d1e)，审计版本为 [`9244e1a`](https://github.com/QIW9/sglang-kunlun/commit/9244e1aa2095765f715dd6e762f8926943249657)。两者之间只有文档变动。B1 至 B6 沿用原报告的编号，其余编号用于本次复测。优先处理影响输出正确性或服务可用性的内核路径。P0 表示启动失败、服务退出或已观测到静默数据错误，P1 表示特定配置或接口受影响。P2 表示已有量化结果的可选优化。
 
@@ -52,6 +52,7 @@ Each row links separate Chinese and English issue and PR drafts. Use the first h
 | B25 · P1 | 激活兼容入口 · Activation exports | [中文](B25/issue.zh-CN.md) · [EN](B25/issue.en.md) | [中文](B25/pr.zh-CN.md) · [EN](B25/pr.en.md) | [B23](https://github.com/QIW9/sglang-kunlun/tree/fix/kunlun-gelu-relu-activations) | [`48e3645`](https://github.com/QIW9/sglang-kunlun/commit/48e36458a976ad3895748a6d138fce9fc1cb52ce) | [`fix/kunlun-sgl-kernel-activation-exports`](https://github.com/QIW9/sglang-kunlun/compare/fix/kunlun-gelu-relu-activations...fix/kunlun-sgl-kernel-activation-exports) |
 | B26 · P1 | Gemma 归一化 · Gemma RMSNorm | [中文](B26/issue.zh-CN.md) · [EN](B26/issue.en.md) | [中文](B26/pr.zh-CN.md) · [EN](B26/pr.en.md) | [B25](https://github.com/QIW9/sglang-kunlun/tree/fix/kunlun-sgl-kernel-activation-exports) | [`130355d`](https://github.com/QIW9/sglang-kunlun/commit/130355d134d3c6e70d11b1388fa257a876ca4ed2) | [`fix/kunlun-gemma-rmsnorm`](https://github.com/QIW9/sglang-kunlun/compare/fix/kunlun-sgl-kernel-activation-exports...fix/kunlun-gemma-rmsnorm) |
 | B27 · P1 | MLA 缓存池初始化 · MLA pool construction | [中文](B27/issue.zh-CN.md) · [EN](B27/issue.en.md) | [中文](B27/pr.zh-CN.md) · [EN](B27/pr.en.md) | [B2](https://github.com/QIW9/sglang-kunlun/tree/fix/kunlun-paged-kv-layout) | [`0031e48`](https://github.com/QIW9/sglang-kunlun/commit/0031e48cc00f9e773b3c3bea2a4d89d976d4f434) | [`fix/kunlun-mla-pool-init`](https://github.com/QIW9/sglang-kunlun/compare/fix/kunlun-paged-kv-layout...fix/kunlun-mla-pool-init) |
+| B28 · P0 | MLA 本地层号 · Local MLA layer indices | [中文](B28/issue.zh-CN.md) · [EN](B28/issue.en.md) | [中文](B28/pr.zh-CN.md) · [EN](B28/pr.en.md) | [B27](https://github.com/QIW9/sglang-kunlun/tree/fix/kunlun-mla-pool-init) | [`d50d075`](https://github.com/QIW9/sglang-kunlun/commit/d50d0753f9282c536436d4c6db15c8bbb29db1e0) | [`fix/kunlun-mla-local-layer`](https://github.com/QIW9/sglang-kunlun/compare/fix/kunlun-mla-pool-init...fix/kunlun-mla-local-layer) |
 
 ## 可选优化 · Optional performance changes
 
@@ -67,8 +68,8 @@ Each row links separate Chinese and English issue and PR drafts. Use the first h
 ## 复测与合入顺序 · Validation and merge order
 
 - [`integration/p800-core`](https://github.com/QIW9/sglang-kunlun/commit/c63ca664e4bf7d3c26849a24874c94abe7724b86) 包含 B1、B2、B3、B6。B5 在此基线上修复混合精度，避免启动和掩码问题干扰验证。B7、B9、B11 依赖 B2，B12 依赖 B10，B13 依赖 B3。
-- [`integration/p800-bugfixes`](https://github.com/QIW9/sglang-kunlun/commit/ee20933f47a95f500ab43bd4e9f3ff01c2015f4d) 汇合 B1 至 B25 的修复及测试。B26 基于 B25，B27 基于 B2，两项均在独立分支。每个分支的 PR 描述列出其自身的测试数量。分支间有共用基线，测试数不可相加。
-- The Core branch combines B1, B2, B3 and B6. Apply B5 on Core, B7/B9/B11 after B2, B12 after B10 and B13 after B3. The combined branch includes B1–B25 and their tests. B26 builds on B25 and B27 on B2. Both remain on separate branches. Test counts overlap across branches.
+- [`integration/p800-bugfixes`](https://github.com/QIW9/sglang-kunlun/commit/ee20933f47a95f500ab43bd4e9f3ff01c2015f4d) 汇合 B1 至 B25 的修复及测试。B26 基于 B25，B27 基于 B2，B28 基于 B27，三项均在独立分支。每个分支的 PR 描述列出其自身的测试数量。分支间有共用基线，测试数不可相加。
+- The Core branch combines B1, B2, B3 and B6. Apply B5 on Core, B7/B9/B11 after B2, B12 after B10 and B13 after B3. The combined branch includes B1–B25 and their tests. B26 builds on B25, B27 on B2 and B28 on B27. All three remain on separate branches. Test counts overlap across branches.
 - B17 依赖 B14，B19 依赖 B17，B18 依赖 B15，B20 依赖 B13。B21、B22 基于 B15，B23 基于 B22，B24 基于 B20，B25 基于 B23。O7、O8、O9 分别基于 B16、Core、B20，O10 至 O12 基于 B15。[含优化的集成分支](https://github.com/QIW9/sglang-kunlun/commit/60ca54611741652a3e85af7d96dcd4783b8119db) 包含 B1 至 B25 和已列优化。
 - Apply B17 after B14, B19 after B17, B18 after B15 and B20 after B13. B21 and B22 build on B15, B23 on B22, B24 on B20 and B25 on B23. O7, O8 and O9 build on B16, Core and B20 respectively. O10 through O12 build on B15. The optimization branch includes B1–B25 and the listed enhancements.
 
