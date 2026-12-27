@@ -269,16 +269,20 @@ def seqlens_expand_kernel(
 ) -> None:
     """Expand per-request sequence lengths into token positions."""
 
+    if output.numel() == 0:
+        return
     extend_seq_lens = extend_seq_lens[:N]
-    seq_lens = seq_lens[:N]
-    offsets = offsets[:N]
+    # Within a request, position = flat index + start - request offset.
+    # The caller knows the exact output size, so no scalar readback is needed.
+    starts = (seq_lens[:N] - extend_seq_lens + 1).to(output.dtype)
+    deltas = starts - offsets[:N].to(output.dtype)
+    repeated = torch.repeat_interleave(
+        deltas, extend_seq_lens, output_size=output.numel()
+    )
     token_offsets = torch.arange(
         output.numel(), device=output.device, dtype=output.dtype
     )
-    request_offsets = torch.repeat_interleave(offsets.to(output.dtype), extend_seq_lens)
-    starts = (seq_lens - extend_seq_lens + 1).to(output.dtype)
-    request_starts = torch.repeat_interleave(starts, extend_seq_lens)
-    output.copy_(request_starts + token_offsets - request_offsets)
+    output.copy_(repeated + token_offsets)
 
 
 @register_triton_op(
