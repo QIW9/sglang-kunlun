@@ -293,19 +293,49 @@ def create_chunked_prefix_cache_kv_indices(
 ) -> None:
     """Create flattened KV indices for chunked prefix cache on Kunlun."""
 
-    batch_size = req_pool_indices_ptr.numel()
-    for batch_index in range(batch_size):
-        req_pool_index = int(req_pool_indices_ptr[batch_index].item())
-        chunk_start = int(chunk_start_idx_ptr[batch_index].item())
-        chunk_seq_len = int(chunk_seq_lens_ptr[batch_index].item())
-        if chunk_seq_len <= 0:
-            continue
-        chunk_kv_offset = int(chunk_cu_seq_lens_ptr[batch_index].item())
-        chunk_kv_indices_ptr[chunk_kv_offset : chunk_kv_offset + chunk_seq_len].copy_(
-            req_to_token_ptr[
-                req_pool_index, chunk_start : chunk_start + chunk_seq_len
-            ].to(chunk_kv_indices_ptr.dtype)
+    total = chunk_kv_indices_ptr.numel()
+    if total == 0:
+        return
+    # For one row the output length already gives the chunk length. Avoid
+    # launching a repeat just to produce a vector of zero row IDs.
+    if req_pool_indices_ptr.numel() == 1:
+        offsets = torch.arange(total, device=req_to_token_ptr.device)
+        chunk_kv_indices_ptr.copy_(
+            req_to_token_ptr[req_pool_indices_ptr, offsets + chunk_start_idx_ptr]
         )
+        return
+    # For a few rows a single packed host transfer and short slice copies
+    # cost less than launching the vectorized path on P800. Graph capture
+    # cannot synchronize, so always use the device path during capture.
+    if req_pool_indices_ptr.numel() <= 8 and not (
+        req_to_token_ptr.is_cuda and torch.cuda.is_current_stream_capturing()
+    ):
+        metadata = (
+            torch.stack(
+                (
+                    req_pool_indices_ptr,
+                    chunk_start_idx_ptr,
+                    chunk_seq_lens_ptr,
+                    chunk_cu_seq_lens_ptr[:-1],
+                )
+            )
+            .cpu()
+            .tolist()
+        )
+        for row, start, length, offset in zip(*metadata):
+            if length:
+                chunk_kv_indices_ptr[offset : offset + length].copy_(
+                    req_to_token_ptr[row, start : start + length]
+                )
+        return
+
+    # prepare_chunked_kv_indices allocates the exact flattened length.
+    # Build the owning row for each output token without reading device
+    # scalars in a Python loop. Zero-length requests contribute no rows.
+    rows = torch.repeat_interleave(chunk_seq_lens_ptr, output_size=total)
+    starts = chunk_start_idx_ptr - chunk_cu_seq_lens_ptr[:-1]
+    columns = torch.arange(total, device=rows.device) + starts[rows]
+    chunk_kv_indices_ptr.copy_(req_to_token_ptr[req_pool_indices_ptr[rows], columns])
 
 
 @register_triton_op(
