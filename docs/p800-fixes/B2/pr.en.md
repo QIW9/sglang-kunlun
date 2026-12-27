@@ -40,10 +40,13 @@ pytest -q test
 
 ### Validation results
 
-On the P800 host, `pytest -q test` passed all 11 tests on this branch. In a separate PyTorch 2.9.0 CPU environment, 5 passed and 6 skipped for device or optional dependency requirements.
+The full branch suite was run independently on each Kunlun P800 device with one device visible per process. Both card 0 and card 1 reported **11/11 passed, 0 failed and 0 skipped**.
 
-- `pytest -q test/test_kunlun_paged_kv.py` passes four CPU layout cases plus two real operator tests on P800. Coverage includes two layers, noncontiguous slots across pages, CPU offload, reverse-order restore and the reserved page.
+In a separate PyTorch 2.9.0 CPU environment, the baseline CI dependency set reported 5 passed and 6 skipped. After adding the available software-only dependencies, the result was 7 passed and 4 skipped. The remaining skipped cases require the Kunlun runtime and device operators, so a CPU-only environment cannot replace the hardware run. The P800 runs are the complete acceptance test for this change.
+
+- `pytest -q test/test_kunlun_paged_kv.py` passed four CPU layout cases and two real operator cases on each P800. Coverage includes two layers, noncontiguous slots across pages, CPU offload, reverse-order restore and the reserved page.
 - With TP2, the explicit launcher, the default backend with graphs and page sizes 1 and 256 all reached readiness. Each run matched the CPU reference on all 44 complete output ID sequences.
+- The card 0 and card 1 full-suite logs both record `11 passed`. No device test was hidden by a skip marker.
 
 ### Compatibility and limits
 
